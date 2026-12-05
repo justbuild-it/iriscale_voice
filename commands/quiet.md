@@ -1,13 +1,10 @@
 ---
-description: Set iriscale voice quiet hours, e.g. 22-8 (24h, may wrap midnight); 'off' clears
-argument-hint: <start>-<end> | off
+description: Quiet hours - nothing is spoken inside the window. on / off (keeps the times) / start 23 / end 7 / 22-8 / 10:30pm-7am; no argument shows them
+argument-hint: on | off | start <time> | end <time> | <start>-<end> | clear
 disable-model-invocation: true
 allowed-tools: Bash(sh *)
 ---
 
-If `$ARGUMENTS` is `off` (or empty), run:
-`sh "${CLAUDE_PLUGIN_ROOT}/bin/iriscale-voice" config unset quiet_hours`
-Otherwise run:
-`sh "${CLAUDE_PLUGIN_ROOT}/bin/iriscale-voice" config set quiet_hours $ARGUMENTS`
+Run: `sh "${CLAUDE_PLUGIN_ROOT}/bin/iriscale-voice" quiet $ARGUMENTS`
 
 Show the command's output verbatim. If it printed usage or an error, show that and stop — do not guess at settings. Never edit config files by hand; the CLI owns them.

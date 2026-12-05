@@ -10,6 +10,8 @@ export CLAUDE_CONFIG_DIR="${TMPDIR:-/tmp}/iriscale-voice-test-$$"
 mkdir -p "$CLAUDE_CONFIG_DIR"
 # Runtime state is under CLAUDE_CONFIG_DIR; keep temporary fixtures isolated as well.
 export TMPDIR="$CLAUDE_CONFIG_DIR/tmp"; mkdir -p "$TMPDIR"
+# never the developer's real microphone: live capture (0.1.35) is driven with fakes below
+export IRISCALE_VOICE_LIVE_MIC=off
 trap 'rm -rf "$CLAUDE_CONFIG_DIR"' EXIT
 fail=0; pass=0
 P='{"session_id":"test-sess","cwd":"/home/dev/my_service"}'
@@ -763,13 +765,13 @@ if [ "$(sh "$S" status | sed -n "s/.*os: //p" | sed "s/ .*//")" = win ]; then
     grep -q 'SpeakAsyncCancelAll' "$SPK";                           ok $? 0 "mic: speech is cut when the mic opens mid-sentence"
     FAKE='HKCU:\Software\iriscale-voice-test\microphone\NonPackaged\fake.exe'
     powershell.exe -NoProfile -Command "New-Item -Path '$FAKE' -Force | Out-Null; Set-ItemProperty -Path '$FAKE' -Name LastUsedTimeStart -Value 1 -Type QWord; Set-ItemProperty -Path '$FAKE' -Name LastUsedTimeStop -Value 0 -Type QWord" >/dev/null 2>&1
-    out=$(powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -Probe -ConsentRoot 'HKCU:\Software\iriscale-voice-test\microphone' 2>/dev/null | tr -d '\r')
+    out=$(powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -Probe -Live off -ConsentRoot 'HKCU:\Software\iriscale-voice-test\microphone' 2>/dev/null | tr -d '\r')
     [ "$out" = "mic=inuse" ];                                       ok $? 0 "mic: an app with LastUsedTimeStop=0 counts as holding the mic"
     powershell.exe -NoProfile -Command "Set-ItemProperty -Path '$FAKE' -Name LastUsedTimeStop -Value 2 -Type QWord" >/dev/null 2>&1
-    out=$(powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -Probe -ConsentRoot 'HKCU:\Software\iriscale-voice-test\microphone' 2>/dev/null | tr -d '\r')
+    out=$(powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -Probe -Live off -ConsentRoot 'HKCU:\Software\iriscale-voice-test\microphone' 2>/dev/null | tr -d '\r')
     [ "$out" = "mic=free" ];                                        ok $? 0 "mic: a closed session frees it"
     t0=$(date +%s); powershell.exe -NoProfile -Command "Set-ItemProperty -Path '$FAKE' -Name LastUsedTimeStop -Value 0 -Type QWord" >/dev/null 2>&1
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -Text "" -MicAware -MicWait 2 -ConsentRoot 'HKCU:\Software\iriscale-voice-test\microphone' >/dev/null 2>&1   # empty text: exits before speaking
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -Text "" -MicAware -MicWait 2 -Live off -ConsentRoot 'HKCU:\Software\iriscale-voice-test\microphone' >/dev/null 2>&1   # empty text: exits before speaking
     powershell.exe -NoProfile -Command "Remove-Item -Path 'HKCU:\Software\iriscale-voice-test' -Recurse -Force" >/dev/null 2>&1
     sh "$S" config list | grep '^mic_aware ' >/dev/null;             ok $? 0 "mic: mic_aware is a documented setting"
 fi
@@ -827,13 +829,13 @@ sh "$S" config list | grep -q '^meeting_aware ';                        ok $? 0 
 grep -q "^description:" "$here/../commands/meeting.md";                 ok $? 0 "commands/meeting.md exists"
 if [ "$(sh "$S" status | sed -n "s/.*os: //p" | sed "s/ .*//")" = win ]; then
     SPK="$MQ/speak.ps1"; FR='HKCU:\Software\iriscale-voice-test'
-    CLS() { powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -Classify -MeetingAfter 120 "$@" -ConsentRoot "$FR\microphone" -WebcamRoot "$FR\webcam" -NotifRoot "$FR\notif" 2>/dev/null | tr -d '\r'; }
+    CLS() { powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -Classify -MeetingAfter 120 -Live off "$@" -ConsentRoot "$FR\microphone" -WebcamRoot "$FR\webcam" -NotifRoot "$FR\notif" 2>/dev/null | tr -d '\r'; }
     sh "$S" meeting >/dev/null 2>&1   # writes speak.ps1
     powershell.exe -NoProfile -Command "Remove-Item -Path '$FR' -Recurse -Force -ErrorAction SilentlyContinue" >/dev/null 2>&1
     [ "$(CLS)" = "state=free reason=none app= minutes=0" ];               ok $? 0 "classify: nothing open is free"
     powershell.exe -NoProfile -Command "New-Item -Path '$FR\microphone\NonPackaged\chrome.exe' -Force | Out-Null; Set-ItemProperty -Path '$FR\microphone\NonPackaged\chrome.exe' -Name LastUsedTimeStart -Value ((Get-Date).AddMinutes(-5).ToFileTime()) -Type QWord; Set-ItemProperty -Path '$FR\microphone\NonPackaged\chrome.exe' -Name LastUsedTimeStop -Value 0 -Type QWord" >/dev/null 2>&1
     [ "$(CLS)" = "state=meeting reason=mic app=chrome.exe minutes=5" ];    ok $? 0 "classify: a mic held 5 minutes is a meeting"
-    t0=$(date +%s); powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -MeetingAware -MeetingAfter 120 -Text "must not be spoken" -ConsentRoot "$FR\microphone" -WebcamRoot "$FR\webcam" -NotifRoot "$FR\notif" >/dev/null 2>&1; rc=$?
+    t0=$(date +%s); powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -MeetingAware -MeetingAfter 120 -Live off -Text "must not be spoken" -ConsentRoot "$FR\microphone" -WebcamRoot "$FR\webcam" -NotifRoot "$FR\notif" >/dev/null 2>&1; rc=$?
     [ "$rc" = 3 ] && [ $(( $(date +%s) - t0 )) -le 5 ];                  ok $? 0 "speaking in a meeting refuses with exit 3 without waiting"
     powershell.exe -NoProfile -Command "Set-ItemProperty -Path '$FR\microphone\NonPackaged\chrome.exe' -Name LastUsedTimeStart -Value ((Get-Date).AddSeconds(-10).ToFileTime()) -Type QWord" >/dev/null 2>&1
     case "$(CLS)" in "state=dictation reason=mic app=chrome.exe minutes=0") pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL classify: a 10 s hold must be dictation: $(CLS)" ;; esac
@@ -856,6 +858,126 @@ if [ "$(sh "$S" status | sed -n "s/.*os: //p" | sed "s/ .*//")" = win ]; then
     IRISCALE_VOICE_CONSENT_ROOT="$FR" sh "$S" sessions --plain | grep -q 'in a meeting (mic chrome.exe, 0 min) - 1 held'; ok $? 0 "  and so does the board"
     powershell.exe -NoProfile -Command "Remove-Item -Path '$FR' -Recurse -Force -ErrorAction SilentlyContinue" >/dev/null 2>&1
     rm -f "$MQ/meeting.queue" "$MQ/meeting.state"
+fi
+export IRISCALE_VOICE_NO_WATCHER=1
+# 15. quiet hours (0.1.35): on/off without losing the times, start/end separately, skipped lines leave a trace
+sh "$S" set preset standard >/dev/null; sh "$S" set repeat_cooldown 0 >/dev/null; sh "$S" forget --all >/dev/null
+QR="$CLAUDE_CONFIG_DIR/iriscale-voice-runtime"; rm -f "$QR/quiet.held"
+sh "$S" quiet clear >/dev/null
+sh "$S" quiet | grep -q "^quiet hours: off ('quiet on' = 22:00-08:00";   ok $? 0 "quiet: nothing set reads off"
+sh "$S" quiet on | grep -q 'quiet hours on: 22:00-08:00';               ok $? 0 "quiet on with nothing set = 22:00-08:00"
+sh "$S" quiet start 23 | grep -q 'quiet hours on: 23:00-08:00';          ok $? 0 "quiet start 23 moves the start, keeps the end"
+sh "$S" quiet end 7:30 | grep -q 'quiet hours on: 23:00-07:30';          ok $? 0 "quiet end 7:30 moves the end, keeps the start"
+sh "$S" quiet 10:30pm-7am | grep -q 'quiet hours on: 22:30-07:00';       ok $? 0 "quiet 10:30pm-7am (am/pm)"
+[ "$(sh "$S" config get quiet_hours)" = "22:30-7" ];                     ok $? 0 "  stored as 24h start-end"
+sh "$S" quiet start "10 PM" | grep -q 'quiet hours on: 22:00-07:00';     ok $? 0 "quiet start \"10 PM\""
+sh "$S" quiet off | grep -q 'quiet hours off (22:00-07:00 kept';         ok $? 0 "quiet off keeps the times"
+[ "$(sh "$S" config get quiet_hours)" = "22-7" ] && [ "$(sh "$S" config get quiet)" = off ]; ok $? 0 "  quiet=off, quiet_hours untouched"
+sh "$S" quiet on | grep -q 'quiet hours on: 22:00-07:00';               ok $? 0 "quiet on brings the same times back"
+sh "$S" quiet start 25 >/dev/null 2>&1;                                  ok $? 2 "quiet start 25 is rejected"
+sh "$S" quiet end 7:61 >/dev/null 2>&1;                                  ok $? 2 "quiet end 7:61 is rejected"
+sh "$S" quiet 9-9 >/dev/null 2>&1;                                       ok $? 2 "an empty window (start = end) is rejected"
+sh "$S" quiet sometimes >/dev/null 2>&1;                                 ok $? 2 "quiet <nonsense> prints usage (exit 2)"
+h=$(date +%H); h=${h#0}; qa=$(( (h + 2) % 24 )); qb=$(( (h + 3) % 24 ))
+sh "$S" quiet "$qa-$qb" >/dev/null; sh "$S" quiet | grep -q '(not now)';  ok $? 0 "a window that is not now says so"
+expect SPEAK Stop '{"session_id":"q-0","cwd":"/x/q_zero"}'
+sh "$S" quiet 0-24 >/dev/null
+expect SKIP Stop '{"session_id":"q-0","cwd":"/x/q_zero"}'
+out=$(printf '%s' '{"session_id":"q-0","cwd":"/x/q_zero"}' | sh "$S" Stop)
+case "$out" in *"(quiet hours (00:00-24:00))"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL quiet reason names the window: $out" ;; esac
+sh "$S" quiet off >/dev/null
+expect SPEAK Stop '{"session_id":"q-0","cwd":"/x/q_zero"}'
+sh "$S" quiet on >/dev/null
+sh "$S" set mute_sessions q_muted >/dev/null
+out=$(printf '%s' '{"session_id":"q-m","cwd":"/x/q_muted"}' | sh "$S" Stop)
+case "$out" in *"q_muted is in mute_sessions"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL a muted session is not a quiet-hours skip: $out" ;; esac
+sh "$S" unset mute_sessions >/dev/null; sh "$S" forget --all >/dev/null; rm -f "$QR/quiet.held"
+: > "$CLAUDE_CONFIG_DIR/iriscale-voice.log"
+printf '%s' '{"session_id":"qa-1","cwd":"/x/payments","tool_name":"Bash","tool_input":{"command":"git push"}}' | IRISCALE_VOICE_DEBUG= PATH="$SHIM:$PATH" sh "$S" PermissionRequest >/dev/null 2>&1
+printf '%s' '{"session_id":"qa-2","cwd":"/x/billing","background_tasks":[],"session_crons":[]}' | IRISCALE_VOICE_DEBUG= PATH="$SHIM:$PATH" sh "$S" Stop >/dev/null 2>&1
+[ "$(grep -c . "$QR/quiet.held")" = 2 ];                                  ok $? 0 "quiet hours: skipped lines are counted"
+[ "$(grep -c '	Quiet	' "$CLAUDE_CONFIG_DIR/iriscale-voice.log")" = 2 ];  ok $? 0 "  and logged as Quiet"
+grep -q 'Quiet	payments is waiting for your answer to run git push' "$CLAUDE_CONFIG_DIR/iriscale-voice.log"; ok $? 0 "  with the line that was not said"
+grep -q '^status=ready' "$SESSD/qa-2";                                    ok $? 0 "  the board still moves on"
+sh "$S" status | grep -q '^  quiet:    on, 00:00-24:00 - quiet now until 24:00, 2 announcements not spoken'; ok $? 0 "  status counts them"
+sh "$S" sessions --plain | grep -q 'quiet hours until 24:00 - 2 not spoken'; ok $? 0 "  the board header shows quiet hours"
+date +%s > "$QR/last_prompt"   # you were here a moment ago: no ordinary welcome-back mixed in
+out=$(printf '%s' '{"session_id":"qa-3","cwd":"/x/other","hook_event_name":"UserPromptSubmit","source":"user"}' | sh "$S" stamp)
+[ -z "$out" ] && [ -f "$QR/quiet.held" ];                                  ok $? 0 "a prompt inside quiet hours says nothing and keeps the count"
+sh "$S" quiet off >/dev/null
+out=$(printf '%s' '{"session_id":"qa-3","cwd":"/x/other","hook_event_name":"UserPromptSubmit","source":"user"}' | sh "$S" stamp)
+case "$out" in *"(welcome_back: would say: during quiet hours: payments needs your answer, billing ready for review)"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL first prompt after quiet hours names what waits: $out" ;; esac
+[ ! -f "$QR/quiet.held" ];                                                ok $? 0 "  and clears the count"
+out=$(printf '%s' '{"session_id":"qa-3","cwd":"/x/other","hook_event_name":"UserPromptSubmit","source":"user"}' | sh "$S" stamp)
+[ -z "$out" ];                                                            ok $? 0 "  said once"
+sh "$S" forget --all >/dev/null; printf '%s|x\n' "$(date +%s)" > "$QR/quiet.held"
+out=$(printf '%s' '{"session_id":"qa-4","cwd":"/x/other","hook_event_name":"UserPromptSubmit","source":"user"}' | sh "$S" stamp)
+case "$out" in *"during quiet hours: 1 announcement, nothing still needs you"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL after quiet hours with nothing pending: $out" ;; esac
+sh "$S" --help | grep -q 'quiet \[on|off|start T|end T|S-E\]';            ok $? 0 "help lists quiet"
+sh "$S" config list | grep -q '^quiet ';                                  ok $? 0 "quiet is a documented setting"
+grep -q 'iriscale-voice" quiet $ARGUMENTS' "$here/../commands/quiet.md";  ok $? 0 "/iriscale-voice:quiet passes everything to the quiet command"
+sh "$S" quiet clear >/dev/null; sh "$S" forget --all >/dev/null
+
+# 16. background watchers never end on their own: they no longer keep a finished turn "working" (0.1.35)
+WT1='{"session_id":"wt-1","cwd":"/x/market_expert","hook_event_name":"Stop","background_tasks":[{"id":"m1","type":"monitor","status":"running","description":"live updates for artifact https://claude.ai/artifact/abc (watch)","server":"claude-artifacts","tool":"watch"}],"session_crons":[]}'
+out=$(printf '%s' "$WT1" | sh "$S" Stop)
+case "$out" in "SPEAK [Stop] market expert done"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL a Stop with only an artifact watcher left is done: $out" ;; esac
+grep -q '^status=ready' "$SESSD/wt-1" && grep -q '^note=$' "$SESSD/wt-1"; ok $? 0 "  the row is ready, no waiting note"
+WT2='{"session_id":"wt-2","cwd":"/x/web_app","hook_event_name":"Stop","background_tasks":[{"id":"s1","type":"shell","status":"running","description":"dev server","command":"pnpm dev --port 3000"},{"id":"s2","type":"shell","status":"running","description":"npm run dev"}],"session_crons":[]}'
+out=$(printf '%s' "$WT2" | sh "$S" Stop)
+case "$out" in "SPEAK [Stop] web app done"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL dev servers in background shells do not hold the turn: $out" ;; esac
+WT3='{"session_id":"wt-3","cwd":"/x/repo_digest","hook_event_name":"Stop","background_tasks":[{"id":"m1","type":"monitor","status":"running","description":"live updates for artifact x"},{"id":"a1","type":"subagent","status":"running","description":"Audit the \"id\": parser"}],"session_crons":[]}'
+out=$(printf '%s' "$WT3" | sh "$S" Stop)
+case "$out" in "SKIP  [StepDone]"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL an agent still running holds the turn: $out" ;; esac
+grep -q '^note=waiting for 1 agent: Audit the' "$SESSD/wt-3";             ok $? 0 "  the note counts the agent only (an escaped \"id\" is not an item)"
+sh "$S" set preset verbose >/dev/null
+out=$(printf '%s' "$WT3" | sh "$S" Stop)
+case "$out" in *"finished a step, 1 agent still running"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL verbose StepDone ignores watchers in its count: $out" ;; esac
+sh "$S" set preset standard >/dev/null
+WT4='{"session_id":"wt-4","cwd":"/x/repo_digest","hook_event_name":"Stop","background_tasks":[{"id":"s1","type":"shell","status":"running","description":"run the tests","command":"pnpm test"}],"session_crons":[]}'
+out=$(printf '%s' "$WT4" | sh "$S" Stop)
+case "$out" in "SKIP  [StepDone]"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL a finite background shell (pnpm test) still holds the turn: $out" ;; esac
+sh "$S" forget --all >/dev/null
+
+# 17. live microphone (0.1.35): Windows 26H2 stopped writing the consent-store record, so the
+# speaker asks the audio engine who is capturing and times each hold itself (mic.seen)
+if [ "$(sh "$S" status | sed -n "s/.*os: //p" | sed "s/ .*//")" = win ]; then
+    LQ="$CLAUDE_CONFIG_DIR/iriscale-voice-runtime"; SPK="$LQ/speak.ps1"; FR='HKCU:\Software\iriscale-voice-test'; SEEN="$LQ/mic.seen.test"
+    sh "$S" meeting >/dev/null 2>&1   # writes speak.ps1
+    powershell.exe -NoProfile -Command "Remove-Item -Path '$FR' -Recurse -Force -ErrorAction SilentlyContinue" >/dev/null 2>&1
+    CLL() { powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -Classify -MeetingAfter 120 -ConsentRoot "$FR\microphone" -WebcamRoot "$FR\webcam" -NotifRoot "$FR\notif" -SeenFile "$SEEN" "$@" 2>/dev/null | tr -d '\r'; }
+    rm -f "$SEEN"
+    [ "$(CLL -Live chrome.exe)" = "state=dictation reason=mic app=chrome.exe minutes=0" ]; ok $? 0 "live: a capture first seen now is timed from now (dictation)"
+    grep -q '^chrome.exe|[0-9]*|[0-9]*' "$SEEN";                         ok $? 0 "  and recorded in mic.seen"
+    now=$(date +%s); printf 'chrome.exe|%s|%s\n' $((now - 300)) $((now - 10)) > "$SEEN"
+    [ "$(CLL -Live chrome.exe)" = "state=meeting reason=mic app=chrome.exe minutes=5" ]; ok $? 0 "live: a capture seen continuously for 5 minutes is a meeting"
+    printf 'chrome.exe|%s|%s\n' $((now - 300)) $((now - 200)) > "$SEEN"
+    [ "$(CLL -Live chrome.exe)" = "state=dictation reason=mic app=chrome.exe minutes=0" ]; ok $? 0 "live: a gap over 90 s starts a new hold"
+    [ "$(CLL -Live chrome.exe -Ignore 'obs64, Chrome')" = "state=free reason=none app= minutes=0" ]; ok $? 0 "live: mic_ignore apps are not holders"
+    [ "$(CLL -Live Krisp.exe)" = "state=free reason=none app= minutes=0" ]; ok $? 0 "live: Krisp (always capturing) is ignored by default"
+    powershell.exe -NoProfile -Command "New-Item -Path '$FR\microphone\NonPackaged\chrome.exe' -Force | Out-Null; Set-ItemProperty -Path '$FR\microphone\NonPackaged\chrome.exe' -Name LastUsedTimeStart -Value ((Get-Date).AddMinutes(-5).ToFileTime()) -Type QWord; Set-ItemProperty -Path '$FR\microphone\NonPackaged\chrome.exe' -Name LastUsedTimeStop -Value 0 -Type QWord" >/dev/null 2>&1
+    [ "$(CLL -Live none)" = "state=free reason=none app= minutes=0" ];   ok $? 0 "live: nobody capturing beats a registry entry left open (stale)"
+    rm -f "$SEEN"
+    [ "$(CLL -Live chrome.exe)" = "state=meeting reason=mic app=chrome.exe minutes=5" ]; ok $? 0 "live + registry: the registry's start time is used where Windows still writes it"
+    [ "$(CLL -Live off)" = "state=meeting reason=mic app=chrome.exe minutes=5" ]; ok $? 0 "live off: registry only, as before"
+    powershell.exe -NoProfile -Command "Remove-Item -Path '$FR' -Recurse -Force -ErrorAction SilentlyContinue" >/dev/null 2>&1
+    rm -f "$SEEN"; t0=$(date +%s)
+    out=$(powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -MeetingAware -MeetingAfter 120 -MicWait 2 -Live chrome.exe -SeenFile "$SEEN" -ConsentRoot "$FR\microphone" -WebcamRoot "$FR\webcam" -NotifRoot "$FR\notif" -Text "must not be spoken" 2>/dev/null | tr -d '\r'); rc=$?
+    [ "$(printf '%s' "$out" | sed -n 1p)" = "state=meeting reason=mic app=chrome.exe minutes=0" ]; ok $? 0 "live: a fresh hold that outlasts mic_wait is a call (classification printed)"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -MeetingAware -MeetingAfter 120 -MicWait 2 -Live chrome.exe -SeenFile "$SEEN" -ConsentRoot "$FR\microphone" -WebcamRoot "$FR\webcam" -NotifRoot "$FR\notif" -Text "must not be spoken" >/dev/null 2>&1
+    [ "$?" = 3 ];                                                         ok $? 0 "  and refuses to speak (exit 3)"
+    out=$(powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -Probe -Live auto -ConsentRoot "$FR\microphone" 2>/dev/null | tr -d '\r')
+    case "$out" in mic=free|mic=inuse) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL live: the real audio-engine probe answers: $out" ;; esac
+    [ -f "$LQ/capture-1.dll" ];                                           ok $? 0 "live: the capture helper is compiled once and cached"
+    # end to end through the hook: a call already running (live, past mic_wait) queues the line
+    sh "$S" set mic_wait 2 >/dev/null; rm -f "$LQ/meeting.queue" "$LQ/meeting.state" "$LQ/mic.seen"
+    printf '%s' '{"session_id":"lv-1","cwd":"/x/billing","reason":"rate_limit"}' | IRISCALE_VOICE_DEBUG= IRISCALE_VOICE_LIVE_MIC=chrome.exe sh "$S" StopFailure >/dev/null 2>&1
+    i=0; while [ $i -lt 25 ] && [ ! -f "$LQ/meeting.queue" ]; do sleep 1; i=$((i+1)); done
+    grep -q '^action|billing' "$LQ/meeting.queue";                      ok $? 0 "e2e live: the line is queued, not spoken into the call"
+    grep -q '^app=chrome.exe' "$LQ/meeting.state";                       ok $? 0 "  meeting.state names the capturing app"
+    IRISCALE_VOICE_LIVE_MIC=chrome.exe sh "$S" meeting | grep -q 'in a meeting (mic held 0 min by chrome.exe)'; ok $? 0 "  meeting reports it"
+    sh "$S" unset mic_wait >/dev/null; rm -f "$LQ/meeting.queue" "$LQ/meeting.state" "$LQ/mic.seen" "$SEEN"
+    sh "$S" config list | grep -q '^mic_ignore ';                         ok $? 0 "mic_ignore is a documented setting"
 fi
 unset IRISCALE_VOICE_NO_WATCHER
 sleep 4   # let stubbed background speakers finish before the trap removes the shim dir

@@ -25,12 +25,17 @@ you're on and then switch. That's the whole product.
   typing, a call) and, if the mic opens mid-sentence, stops and repeats itself afterwards —
   its words stay out of your transcript. Off with `mic_aware=false`.
 - **In a meeting?** Nothing is spoken while a mic has been held over two minutes, a camera is
-  open, or Do Not Disturb is on (Meet, Zoom, Teams, a recording). The board keeps updating,
+  open, or Do Not Disturb is on (Meet, Zoom, Teams, a recording). The mic check asks the
+  Windows audio engine who is capturing right now, so it keeps working on Windows 11 26H2. The board keeps updating,
   and when the meeting ends you hear one line: *"while you were in a meeting: payments needs
   your answer, billing ready for review."* `/iriscale-voice:meeting 45` holds by hand (phone
   calls, listen-only joins). Windows today; macOS and Linux planned.
 - Waits for background agents: a turn that pauses while subagents run is *working*, not
-  "done", and Claude Code's own "waiting for you" is ignored until the job really ends
+  "done", and Claude Code's own "waiting for you" is ignored until the job really ends.
+  Watchers that never end (an artifact's live updates, a dev server) don't hold it back
+- **Quiet hours** you switch on and off without losing the times: `/iriscale-voice:quiet on`,
+  `quiet off`, `quiet start 23`, `quiet end 7`. What was held back is logged and counted, and
+  your first prompt afterwards hears what still waits
 - Concurrent sessions **queue** instead of talking over each other; the same line is never
   repeated inside a minute
 - Works for **Claude Code** and **Codex CLI** today, one config for both; more agents mapped
@@ -106,7 +111,7 @@ Windows without Node? The PowerShell installer does the same job, and additional
 up tab completion (Git for Windows is its only prerequisite):
 
 ```powershell
-irm https://raw.githubusercontent.com/justbuild-it/iriscale_voice/v0.1.34/install.ps1 | iex
+irm https://raw.githubusercontent.com/justbuild-it/iriscale_voice/v0.1.35/install.ps1 | iex
 ```
 
 Prefer to read either installer first? [SECURITY.md](SECURITY.md) shows how.
@@ -119,7 +124,7 @@ Prefer to read either installer first? [SECURITY.md](SECURITY.md) shows how.
 /iriscale-voice:preset verbose   # + subagents, session end
 /iriscale-voice:speaker          # the voices worth using (--all for every one); :speaker "Samantha" sets one and speaks a sample
 /iriscale-voice:mute             # silence, stays installed      /iriscale-voice:unmute
-/iriscale-voice:quiet 22-8       # nothing between 10 pm and 8 am
+/iriscale-voice:quiet 22-8       # nothing between 10 pm and 8 am; quiet off / quiet on / quiet start 23 / quiet end 7
 /iriscale-voice:status           # what's configured
 /iriscale-voice:config list      # every setting: current value, default, meaning
 /iriscale-voice:help             # everything else
@@ -165,7 +170,7 @@ if it isn't already there (after an update, a reboot, a stray close):
 | the session… | you hear | what to do |
 |---|---|---|
 | finished its turn | *"my service done"* — *"…done after 6 minutes"* for long ones | review it when you reach a stopping point |
-| finished a turn but background agents or tasks are still running | nothing (verbose: *"…finished a step, 1 agent still running"*) - the board shows *working · waiting for 1 agent: …* | nothing; it wakes itself and says "done" when the whole job is finished |
+| finished a turn but background agents or tasks are still running (watchers and dev servers don't count) | nothing (verbose: *"…finished a step, 1 agent still running"*) - the board shows *working · waiting for 1 agent: …* | nothing; it wakes itself and says "done" when the whole job is finished |
 | paused for a `/loop` or scheduled wake-up | nothing (verbose: *"…paused until its next wake-up"*) - the board shows *scheduled* | nothing |
 | is blocked on a permission prompt | *"my service is waiting for your answer to run git push origin main"* / *"…to use Edit"* — credential-looking words are spoken as "redacted" | it can't continue until you answer — switch now |
 | died (rate limit, billing, auth) | *"my service stopped: rate limit"* | don't wait for it |

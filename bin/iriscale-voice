@@ -9,7 +9,7 @@
 # Strict POSIX sh, zero dependencies: no jq, node, python. Speech uses whatever the
 # OS ships: PowerShell/System.Speech (Windows), say (macOS), spd-say/espeak (Linux).
 
-VERSION="0.1.34"
+VERSION="0.1.35"
 EVENT="${1:-Stop}"
 # Old Codex processes can retain notify configuration until restarted. Never
 # accept that unscoped stream: it includes Codex's internal temporary requests.
@@ -293,8 +293,86 @@ sayable() {
     set +f; IFS=$_oifs
     printf '%s' "$_sout"
 }
-# empty output = clock unavailable (caller then skips quiet hours). Midnight "00" -> "0".
-hour_now() { h=$(date +%H 2>/dev/null); case $h in ??) h=${h#0} ;; esac; printf '%s' "$h"; }
+# ---------- quiet hours -------------------------------------------------------
+# quiet_hours keeps the window (24h, start-end, may wrap midnight: 22-8, 22:30-7);
+# quiet=on|off switches it without forgetting the times. A config written before 0.1.35
+# has only quiet_hours, and that means on. People change it with `quiet` (on, off,
+# start 23, end 7, 22:30-7), never by editing the file. Skipped lines are logged as
+# Quiet and counted in $STATE/quiet.held; your first prompt after the window hears
+# "during quiet hours: ..." for whatever still waits.
+qmin() {   # qmin <time>: minutes after midnight in _qm. 22, 22:30, 7am, 10:30pm, 12am = 0, 24 = end of day. 1 = not a time
+    lc_to _qt "$1"; _qap=""
+    case $_qt in *am) _qap=am; _qt=${_qt%am} ;; *pm) _qap=pm; _qt=${_qt%pm} ;; esac
+    while case $_qt in *' ') true ;; *) false ;; esac; do _qt=${_qt%?}; done
+    case $_qt in *:*) _qh=${_qt%%:*}; _qmm=${_qt#*:} ;; *.*) _qh=${_qt%%.*}; _qmm=${_qt#*.} ;; *) _qh=$_qt; _qmm=00 ;; esac
+    case $_qh in ''|*[!0-9]*) return 1 ;; esac
+    case $_qmm in [0-5][0-9]) ;; *) return 1 ;; esac
+    [ ${#_qh} -le 2 ] || return 1
+    _qh=${_qh#0}; _qh=${_qh:-0}; _qmm=${_qmm#0}      # no octal surprises in $(( ))
+    if [ -n "$_qap" ]; then
+        [ "$_qh" -ge 1 ] && [ "$_qh" -le 12 ] || return 1
+        [ "$_qh" = 12 ] && _qh=0
+        [ "$_qap" = pm ] && _qh=$((_qh + 12))
+    fi
+    [ "$_qh" -le 24 ] || return 1
+    [ "$_qh" = 24 ] && [ "$_qmm" != 0 ] && return 1
+    _qm=$(( _qh * 60 + _qmm ))
+}
+qfmt() { _fh=$(( $1 / 60 )); _fm=$(( $1 % 60 )); [ "$_fh" -lt 10 ] && _fh=0$_fh; [ "$_fm" -lt 10 ] && _fm=0$_fm; printf '%s:%s' "$_fh" "$_fm"; }
+qstore() { if [ $(( $1 % 60 )) = 0 ]; then printf '%s' $(( $1 / 60 )); else _sm=$(( $1 % 60 )); [ "$_sm" -lt 10 ] && _sm=0$_sm; printf '%s:%s' $(( $1 / 60 )) "$_sm"; fi; }
+quiet_window() {   # 0 when quiet_hours parses; sets qs_m qe_m (minutes after midnight)
+    cfgv _qw quiet_hours ""
+    case $_qw in *-*) ;; *) return 1 ;; esac
+    qmin "${_qw%%-*}" || return 1; qs_m=$_qm
+    qmin "${_qw#*-}" || return 1; qe_m=$_qm
+    [ "$qs_m" != "$qe_m" ]
+}
+quiet_enabled() { cfgv _qo quiet on; case $_qo in off|false|0|no) return 1 ;; esac; quiet_window; }
+# 0 = inside quiet hours right now. An unreadable clock is never quiet (it used to read as midnight).
+quiet_check() {
+    quiet_enabled || return 1
+    _qc=$(date +%H:%M 2>/dev/null); qmin "$_qc" || return 1; qn_m=$_qm
+    if [ "$qs_m" -lt "$qe_m" ]; then [ "$qn_m" -ge "$qs_m" ] && [ "$qn_m" -lt "$qe_m" ]
+    else [ "$qn_m" -ge "$qs_m" ] || [ "$qn_m" -lt "$qe_m" ]; fi
+}
+quiet_held_count() { _qhc=0; [ -f "$STATE/quiet.held" ] && while IFS= read -r _l || [ -n "$_l" ]; do _qhc=$((_qhc+1)); done < "$STATE/quiet.held"; printf '%s' "$_qhc"; }
+quiet_describe() {   # one line for status / `quiet`
+    if quiet_check; then
+        _qn=$(quiet_held_count)
+        echo "on, $(qfmt "$qs_m")-$(qfmt "$qe_m") - quiet now until $(qfmt "$qe_m"), $_qn announcement$( [ "$_qn" -ne 1 ] && echo s ) not spoken"
+    elif quiet_enabled; then echo "on, $(qfmt "$qs_m")-$(qfmt "$qe_m") (not now)"
+    elif quiet_window; then echo "off ($(qfmt "$qs_m")-$(qfmt "$qe_m") kept; 'quiet on' turns it back on)"
+    else echo "off ('quiet on' = 22:00-08:00; 'quiet start 23' sets the start)"; fi
+}
+# quiet [on|off|status|start <time>|end <time>|<start>-<end>|clear]
+cli_quiet() {
+    _old_s=1320; _old_e=480                                       # 22:00-08:00 when nothing is set
+    if quiet_window; then _old_s=$qs_m; _old_e=$qe_m; fi
+    _a=${1:-}; lc_to _a "$_a"
+    case $_a in
+        ''|status) echo "quiet hours: $(quiet_describe)"; return 0 ;;
+        on|enable)  _ns=$_old_s; _ne=$_old_e ;;
+        off|disable) cfg_set quiet off >/dev/null || return $?
+              echo "quiet hours off ($(qfmt "$_old_s")-$(qfmt "$_old_e") kept; 'quiet on' turns them back on)"; return 0 ;;
+        clear|reset|none)
+              [ -f "$CONF" ] && { sed -e '/^[[:space:]]*quiet_hours[[:space:]]*=/d' -e '/^[[:space:]]*quiet[[:space:]]*=/d' "$CONF" > "$CONF.tmp" && mv "$CONF.tmp" "$CONF"; }
+              load_conf; echo "quiet hours cleared (off; 'quiet on' = 22:00-08:00)"; return 0 ;;
+        start|from|begin|starts)
+              qmin "${2:-}" || { echo "quiet start: give a time like 22, 22:30 or 10pm" >&2; return 2; }
+              _ns=$_qm; _ne=$_old_e ;;
+        end|until|to|stop|ends)
+              qmin "${2:-}" || { echo "quiet end: give a time like 8, 7:30 or 7am" >&2; return 2; }
+              _ns=$_old_s; _ne=$_qm ;;
+        *-*)  qmin "${_a%%-*}" && _ns=$_qm && qmin "${_a#*-}" && _ne=$_qm || {
+                  echo "usage: iriscale-voice quiet [on|off|status|start <time>|end <time>|<start>-<end>|clear]   e.g. quiet 22-8, quiet start 23, quiet 10:30pm-7am" >&2; return 2; } ;;
+        *)    echo "usage: iriscale-voice quiet [on|off|status|start <time>|end <time>|<start>-<end>|clear]   e.g. quiet 22-8, quiet start 23, quiet 10:30pm-7am" >&2; return 2 ;;
+    esac
+    [ "$_ns" = 1440 ] && _ns=0
+    [ "$_ns" != "$_ne" ] || { echo "quiet: start and end are the same time ($(qfmt "$_ns"))" >&2; return 2; }
+    cfg_set quiet_hours "$(qstore "$_ns")-$(qstore "$_ne")" >/dev/null || return $?
+    cfg_set quiet on >/dev/null || return $?
+    echo "quiet hours on: $(qfmt "$_ns")-$(qfmt "$_ne") - nothing is spoken then; the board and log keep everything and your first prompt afterwards hears what still waits"
+}
 
 # ---------- presets -----------------------------------------------------------
 # preset_events <preset>  -> space-separated list of events that speak
@@ -319,19 +397,87 @@ preset_min_turn() { case "$1" in standard) echo 30 ;; *) echo 0 ;; esac; }
 # says a single summary once the mic has been free for meeting_grace seconds. The
 # hook path is untouched; all of this runs in the detached speaker or from the CLI.
 # Windows only for now (the record is Windows'); `meeting 45` holds by hand anywhere.
+# 0.1.35: Windows 11 26H2 stopped writing that record (nothing since Nov 6 2026 for any
+# app), so every meeting looked free. The speaker now asks the audio engine which apps
+# are capturing (live, every build) and times each hold itself in $STATE/mic.seen.
+speaker_mic_args() {   # sets _live and _mig: the live-capture arguments shared by speak() and meeting_classify
+    cfgv _mig mic_ignore ""; case $_mig in *[!A-Za-z0-9\ ._,*-]*) _mig="" ;; esac
+    _live=${IRISCALE_VOICE_LIVE_MIC:-auto}; case $_live in *[!A-Za-z0-9\ ._,-]*) _live=auto ;; esac   # the suite fakes capture
+}
 write_speaker() {   # (re)write $STATE/speak.ps1 - the Windows speaker and classifier
     [ -d "$STATE" ] || mkdir -p -m 700 "$STATE" 2>/dev/null
     cat > "$STATE/speak.ps1.$$" <<'EOF'
 # iriscale voice speaker (Windows) - rewritten by bin/iriscale-voice before each announcement.
 param([string]$Text = '', [int]$Volume = 100, [int]$Rate = 0, [string]$Voice = '', [int]$MicWait = 30,
       [switch]$MicAware, [switch]$Probe, [switch]$Classify, [switch]$MeetingAware, [int]$MeetingAfter = 120, [switch]$Dnd,
+      [string]$Live = 'auto', [string]$SeenFile = '', [string]$Ignore = '',
       [string]$ConsentRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone',
       [string]$WebcamRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam',
       [string]$NotifRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings')
-# Who holds a capability right now: the longest-open entry under a consent-store root.
-# Windows writes LastUsedTimeStart when an app opens the mic or camera and
-# LastUsedTimeStop when it lets go; stop = 0 means still open.
-function Holder ($root) {
+# Who has the microphone. Two sources:
+#  1. Live: the audio engine's capture sessions (WASAPI), every active input device. A
+#     session in state 1 (active) is an app capturing right now. This is the authority:
+#     Windows 11 26H2 (Nov 2026) stopped updating the registry record below for every app.
+#     It has no start time, so the first time an app is seen capturing is kept in
+#     -SeenFile (app|first|last epoch) and the hold is timed from there.
+#  2. Registry: the consent-store record behind the privacy indicator. LastUsedTimeStart
+#     is written when an app opens the mic or camera, LastUsedTimeStop when it lets go
+#     (stop = 0: still open). Older builds still keep it; it gives the true start time.
+# -Live auto (default) | off (registry only) | none | app,app (the suite fakes live capture).
+$capCode = @'
+using System; using System.Runtime.InteropServices; using System.Collections.Generic;
+[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IIvEnum { int EnumAudioEndpoints(int flow, int mask, out IIvColl c); }
+[Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IIvColl { int GetCount(out int n); int Item(int i, out IIvDev d); }
+[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IIvDev { int Activate(ref Guid id, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object a); }
+[Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IIvMgr2 { int _0(); int _1(); int GetSessionEnumerator(out IIvSessEnum e); }
+[Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IIvSessEnum { int GetCount(out int n); int GetSession(int i, out IIvSess2 s); }
+[Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IIvSess2 { int GetState(out int s); int _1(); int _2(); int _3(); int _4(); int _5(); int _6(); int _7(); int _8(); int _9(); int _10(); int GetProcessId(out uint pid); }
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class IvEnumObject { }
+public static class IriscaleVoiceCapture {
+  // pids with an active capture session on any active input device (eCapture=1, DEVICE_STATE_ACTIVE=1)
+  public static uint[] Active() {
+    var r = new List<uint>();
+    var e = (IIvEnum)(new IvEnumObject()); IIvColl c; e.EnumAudioEndpoints(1, 1, out c);
+    int nd; c.GetCount(out nd);
+    for (int k = 0; k < nd; k++) {
+      try {
+        IIvDev d; c.Item(k, out d); var g = typeof(IIvMgr2).GUID; object o; d.Activate(ref g, 23, IntPtr.Zero, out o);
+        IIvSessEnum en; ((IIvMgr2)o).GetSessionEnumerator(out en); int n; en.GetCount(out n);
+        for (int i = 0; i < n; i++) { IIvSess2 s; en.GetSession(i, out s); int st; s.GetState(out st); if (st != 1) continue;
+          uint pid; s.GetProcessId(out pid); if (pid != 0 && !r.Contains(pid)) r.Add(pid); }
+      } catch { }
+    }
+    return r.ToArray();
+  } }
+'@
+$script:capTried = $false; $script:capOk = $false
+function CapReady {   # load the helper once per process; compiled once into capture-1.dll next to this file
+  if ($script:capTried) { return $script:capOk }
+  $script:capTried = $true
+  try {
+    $dll = Join-Path $PSScriptRoot 'capture-1.dll'
+    if (-not (Test-Path -LiteralPath $dll)) {
+      $tmp = "$dll.$PID.tmp"
+      Add-Type -TypeDefinition $capCode -OutputAssembly $tmp -OutputType Library -ErrorAction Stop
+      try { Move-Item -LiteralPath $tmp -Destination $dll -ErrorAction Stop } catch { Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue }
+    }
+    Add-Type -Path $dll -ErrorAction Stop; $script:capOk = $true
+  } catch {
+    try { Add-Type -TypeDefinition $capCode -ErrorAction Stop; $script:capOk = $true } catch {}
+  }
+  return $script:capOk
+}
+# apps that hold the mic all day without being a call (noise filters, virtual mixers) + mic_ignore
+$ignoreList = @('krisp*', 'nvidia_broadcast*', 'voicemeeter*') + @($Ignore -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+function AppKey ($a) { return (($a -replace '\.exe$', '') -replace ' ', '_').ToLower() }
+function Skip ($app) { $n = AppKey $app; foreach ($i in $ignoreList) { if ($n -like (AppKey $i)) { return $true } }; return $false }
+function Holder ($root) {   # longest-open registry entry under a consent-store root
   $best = $null
   try {
     foreach ($k in (Get-ChildItem -Path $root -Recurse -ErrorAction SilentlyContinue)) {
@@ -339,31 +485,84 @@ function Holder ($root) {
       if ($null -ne $p.LastUsedTimeStart -and $p.LastUsedTimeStart -gt 0 -and
           ($p.LastUsedTimeStop -eq 0 -or $p.LastUsedTimeStart -gt $p.LastUsedTimeStop)) {
         $app = ((($k.PSChildName -replace '#','\') -replace '.*\\','') -replace ' ','_')
+        if (Skip $app) { continue }
         if ($null -eq $best -or $p.LastUsedTimeStart -lt $best.Start) { $best = @{ App = $app; Start = $p.LastUsedTimeStart } }
       }
     }
   } catch {}
   return $best
 }
-function MicInUse { return ($null -ne (Holder $ConsentRoot)) }
+function LiveOn { if ($Live -eq 'off') { return $false }; if ($Live -ne 'auto') { return $true }; return (CapReady) }
+function LiveApps {
+  if ($Live -eq 'off' -or $Live -eq 'none') { return @() }
+  if ($Live -ne 'auto') { return @($Live -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not (Skip $_) }) }
+  if (-not (CapReady)) { return @() }
+  $apps = @()
+  try {
+    foreach ($procId in [IriscaleVoiceCapture]::Active()) {
+      if ($procId -eq $PID) { continue }
+      $n = (Get-Process -Id $procId -ErrorAction SilentlyContinue).ProcessName; if (-not $n) { continue }
+      $a = ($n -replace ' ', '_') + '.exe'; if (-not (Skip $a)) { $apps += $a }
+    }
+  } catch {}
+  return @($apps | Select-Object -Unique)
+}
+function NowEpoch { return [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
+function LiveHolder {   # the app capturing longest (by first-seen), keeping -SeenFile current
+  $apps = LiveApps; $now = NowEpoch; $seen = @{}
+  if ($SeenFile -and (Test-Path -LiteralPath $SeenFile)) {
+    foreach ($l in (Get-Content -LiteralPath $SeenFile -ErrorAction SilentlyContinue)) {
+      $f = $l -split '\|'; if ($f.Count -ge 3) { try { $seen[$f[0]] = @([long]$f[1], [long]$f[2]) } catch {} } }
+  }
+  $out = @(); $best = $null
+  foreach ($a in $apps) {
+    $first = $now
+    if ($seen.ContainsKey($a) -and ($now - $seen[$a][1]) -le 90) { $first = $seen[$a][0] }   # seen within 90 s: the same hold
+    $out += "$a|$first|$now"
+    if ($null -eq $best -or $first -lt $best.First) { $best = @{ App = $a; First = $first } }
+  }
+  if ($SeenFile) { try { Set-Content -LiteralPath $SeenFile -Value $out -Encoding ASCII -ErrorAction Stop } catch {} }
+  return $best
+}
+function MicHolder {   # @{ App; Seconds } of the longest current hold, or $null
+  $reg = Holder $ConsentRoot
+  $regSec = 0; if ($null -ne $reg) { $regSec = ((Get-Date) - [DateTime]::FromFileTime($reg.Start)).TotalSeconds }
+  if (-not (LiveOn)) { if ($null -eq $reg) { return $null }; return @{ App = $reg.App; Seconds = $regSec } }
+  $lh = LiveHolder
+  if ($null -eq $lh) { return $null }      # nobody is capturing: a registry entry left open is stale
+  $sec = (NowEpoch) - $lh.First
+  if ($null -ne $reg -and $regSec -gt $sec) { return @{ App = $reg.App; Seconds = $regSec } }
+  return @{ App = $lh.App; Seconds = $sec }
+}
+function MicInUse { return ($null -ne (MicHolder)) }
 function DndOn { try { return ((Get-ItemProperty -Path $NotifRoot -ErrorAction Stop).NOC_GLOBAL_SETTING_TOASTS_ENABLED -eq 0) } catch { return $false } }
 function Minutes ($start) { return [int][math]::Floor(((Get-Date) - [DateTime]::FromFileTime($start)).TotalMinutes) }
+function MicLine ($state, $mic) { return "state=$state reason=mic app=$($mic.App) minutes=$([int][math]::Floor($mic.Seconds / 60))" }
 # meeting: Do Not Disturb on (Windows turns it on when you present), a camera open, or a
 # mic held longer than MeetingAfter seconds. dictation: a shorter mic hold. Else free.
 function Classify {
   if ($Dnd -and (DndOn)) { return 'state=meeting reason=dnd app= minutes=0' }
   $cam = Holder $WebcamRoot
   if ($null -ne $cam) { return "state=meeting reason=camera app=$($cam.App) minutes=$(Minutes $cam.Start)" }
-  $mic = Holder $ConsentRoot
+  $mic = MicHolder
   if ($null -eq $mic) { return 'state=free reason=none app= minutes=0' }
-  $sec = ((Get-Date) - [DateTime]::FromFileTime($mic.Start)).TotalSeconds
-  if ($sec -ge $MeetingAfter) { return "state=meeting reason=mic app=$($mic.App) minutes=$(Minutes $mic.Start)" }
-  return "state=dictation reason=mic app=$($mic.App) minutes=$(Minutes $mic.Start)"
+  if ($mic.Seconds -ge $MeetingAfter) { return (MicLine 'meeting' $mic) }
+  return (MicLine 'dictation' $mic)
 }
 if ($Probe) { if (MicInUse) { 'mic=inuse' } else { 'mic=free' }; exit 0 }
 if ($Classify) { Classify; exit 0 }
 if ($Text -eq '') { exit 0 }
-if ($MeetingAware) { $c = Classify; if ($c -like 'state=meeting*') { $c; exit 3 } }
+# Live capture has no start time, so a hold first seen now may be a call already an hour
+# in. Dictation lets go within seconds; a mic still held after MicWait is a call: queue.
+function HeldPastWait {
+  $w = 0; while ((MicInUse) -and $w -lt $MicWait) { Start-Sleep -Seconds 1; $w++ }
+  $m = MicHolder; if ($null -ne $m) { $script:heldLine = (MicLine 'meeting' $m); return $true }; return $false
+}
+if ($MeetingAware) {
+  $c = Classify
+  if ($c -like 'state=meeting*') { $c; exit 3 }
+  if ($c -like 'state=dictation*') { if (HeldPastWait) { $script:heldLine; exit 3 } }
+}
 function WaitMic { $w = 0; while ($MicAware -and (MicInUse) -and $w -lt $MicWait) { Start-Sleep -Seconds 1; $w++ } }
 Add-Type -AssemblyName System.Speech
 $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
@@ -378,7 +577,11 @@ do {
     Start-Sleep -Milliseconds 500
     if ($MicAware -and (MicInUse)) { $s.SpeakAsyncCancelAll(); $cut = $true; break }
   }
-  if ($cut) { Start-Sleep -Seconds 1; WaitMic; Start-Sleep -Milliseconds 400 }
+  if ($cut) {
+    Start-Sleep -Seconds 1
+    if ($MeetingAware -and (HeldPastWait)) { $s.Dispose(); $script:heldLine; exit 3 }   # a call started mid-sentence: queue it
+    WaitMic; Start-Sleep -Milliseconds 400
+  }
 } while ($cut -and $attempt -lt 3)
 $s.Dispose()
 EOF
@@ -403,10 +606,12 @@ meeting_classify() {   # one line: state=meeting|dictation|free reason=manual|dn
     cfgv _mw meeting_aware true; [ "$_mw" = true ] || { echo "state=free reason=off app= minutes=0"; return 0; }
     case "$(os)" in win) ;; *) echo "state=free reason=unsupported app= minutes=0"; return 0 ;; esac
     cfgv _after meeting_after 2; case $_after in ''|*[!0-9]*) _after=2 ;; esac
+    [ -f "$STATE/meeting.state" ] && _after=0   # a hold is in progress: the mic still held is that call, not dictation
     cfgv _rd respect_dnd true; _dnd=""; [ "$_rd" = true ] && _dnd=-Dnd
     write_speaker
     _roots=""; [ -n "${IRISCALE_VOICE_CONSENT_ROOT:-}" ] && _roots="-ConsentRoot $IRISCALE_VOICE_CONSENT_ROOT\microphone -WebcamRoot $IRISCALE_VOICE_CONSENT_ROOT\webcam -NotifRoot $IRISCALE_VOICE_CONSENT_ROOT\notif"
-    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$STATE/speak.ps1" -Classify -MeetingAfter $(( _after * 60 )) $_dnd $_roots 2>/dev/null | tr -d '\r' | sed -n 1p
+    speaker_mic_args
+    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$STATE/speak.ps1" -Classify -MeetingAfter $(( _after * 60 )) $_dnd $_roots -Live "$_live" -SeenFile "$STATE/mic.seen" -Ignore "$_mig" 2>/dev/null | tr -d '\r' | sed -n 1p
 }
 meeting_hold() {   # meeting_hold <line> <kind> <classification>: queue it, note it, make sure a watcher runs
     [ -d "$STATE" ] || mkdir -p -m 700 "$STATE" 2>/dev/null
@@ -475,7 +680,7 @@ meeting_describe() {   # one line for status / `meeting`
         *)  case $_r in
                 off) echo "off (meeting_aware=false); 'meeting 45' still holds by hand" ;;
                 unsupported) echo "not watched on $(os) yet (Windows only); 'meeting 45' holds by hand" ;;
-                *) echo "not in one (watching: mic held over $(cfg meeting_after 2) min, camera, Do Not Disturb; 'meeting 45' holds by hand)" ;;
+                *) echo "not in one (watching: mic in use over $(cfg meeting_after 2) min or past mic_wait, camera, Do Not Disturb; 'meeting 45' holds by hand)" ;;
             esac ;;
     esac
 }
@@ -536,9 +741,11 @@ speak() {
             write_speaker
             _mic=""; [ "$mic_aware" = true ] && _mic=-MicAware
             _ma=""; _dnd=""
+            [ -f "$STATE/meeting.state" ] && meeting_after=0   # already holding for a call: any mic hold is still it
             if [ "$hold_ok" = 1 ]; then _ma="-MeetingAware -MeetingAfter $(( meeting_after * 60 ))"; [ "$respect_dnd" = true ] && _dnd=-Dnd; fi
             _roots=""; [ -n "${IRISCALE_VOICE_CONSENT_ROOT:-}" ] && _roots="-ConsentRoot $IRISCALE_VOICE_CONSENT_ROOT\microphone -WebcamRoot $IRISCALE_VOICE_CONSENT_ROOT\webcam -NotifRoot $IRISCALE_VOICE_CONSENT_ROOT\notif"   # tests point at a fake hive
-            powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$STATE/speak.ps1" -Voice "$voice" -Volume "$vol" -Rate "$rate" -MicWait "$mic_wait" $_mic $_ma $_dnd $_roots -Text "$text" > "$STATE/speak.out" 2>/dev/null; _rc=$?
+            speaker_mic_args
+            powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$STATE/speak.ps1" -Voice "$voice" -Volume "$vol" -Rate "$rate" -MicWait "$mic_wait" $_mic $_ma $_dnd $_roots -Live "$_live" -SeenFile "$STATE/mic.seen" -Ignore "$_mig" -Text "$text" > "$STATE/speak.out" 2>/dev/null; _rc=$?
             if [ "$_rc" = 3 ]; then
                 _cls=""; IFS= read -r _cls < "$STATE/speak.out" 2>/dev/null || :; _cls=${_cls%"$CR"}
                 meeting_hold "$1" "$kind" "$_cls"
@@ -582,7 +789,8 @@ settings_table() {
 preset|standard|off, basic, standard, verbose — how much gets spoken
 enabled|true|false = silent (\`mute\` / \`unmute\`)
 event.<Event>|(preset)|on/off — override one event regardless of preset (see \`events\`)
-quiet_hours|(none)|22-8 style, 24h, may wrap midnight; nothing speaks inside the window
+quiet|on|on/off switch for quiet_hours; off keeps the times (\`quiet on\` / \`quiet off\`)
+quiet_hours|(none)|start-end, 24h, may wrap midnight (22-8, 22:30-7); nothing speaks inside; \`quiet start 23\` / \`quiet end 7\` change one end
 min_turn_seconds|$(preset_min_turn "$p")|don't say "done" for turns shorter than this; errors and permission prompts still speak
 say_elapsed|true|append "after N minutes" to "done" for turns of 60s or more
 command_detail|redacted|what a permission prompt says about the command: redacted = up to 60 chars with credential-looking words scrubbed; program = program + first word only ("git push"); full = verbatim
@@ -601,7 +809,8 @@ volume|100|0-100 (Windows only; others use system volume)
 mic_aware|true|Windows: hold an announcement while any app has the microphone open (dictation, a call); if it opens mid-sentence, stop and say the line again after
 mic_wait|30|seconds to wait for the microphone to close before speaking anyway
 meeting_aware|true|Windows: hold announcements while you are in a meeting (mic held over meeting_after minutes, camera open, or Do Not Disturb), then say one summary; the board and log keep everything
-meeting_after|2|minutes a microphone must have been held before it counts as a meeting rather than dictation
+meeting_after|2|minutes a microphone must have been held before it counts as a meeting rather than dictation; a hold first seen while a line waits counts once it outlasts mic_wait
+mic_ignore|(none)|Windows: apps that hold the mic all day without being a call, comma-separated (obs64,discord); Krisp, NVIDIA Broadcast and Voicemeeter are always ignored
 meeting_grace|60|seconds the mic must stay free after a meeting before the held summary is spoken
 meeting_summary|true|false = held announcements are dropped silently when the meeting ends (the board still showed them)
 respect_dnd|true|Windows Do Not Disturb counts as a meeting (Windows turns it on when you present)
@@ -623,7 +832,7 @@ PermissionRequest|Claude asks to run a tool|"<session> is waiting for your answe
 idle_prompt|Claude has been waiting for your input|"<session> is waiting for you"
 agent_completed|a background agent finished|"<session> agent finished"
 SubagentStop|a subagent stopped|"<session> sub agent done"
-StepDone|turn paused: background agents or tasks still running, Claude wakes itself|"<session> finished a step, 1 agent still running"
+StepDone|turn paused: background agents or tasks still running, Claude wakes itself (watchers and dev servers don't count)|"<session> finished a step, 1 agent still running"
 Scheduled|turn paused until a /loop or scheduled wake-up|"<session> paused until its next wake-up"
 SessionEnd|session closed|"<session> session ended"
 Remind|a session has needed you for a while (remind_answer / remind_review / remind_action)|"<session> still needs your answer, 10 minutes"
@@ -650,6 +859,8 @@ COMMANDS
                          every one), a name sets it and speaks a sample, \`default\` restores
                          the system voice                         (alias: voices = the list)
   mute | unmute          silence / restore (sets enabled=false/true)
+  quiet [on|off|start T|end T|S-E]  quiet hours: nothing speaks inside the window (22-8,
+                         22:30-7, 10pm-7am); no argument shows them; off keeps the times
   config list            every setting: key, current value, default, meaning
   config get <key>       print one setting's current value
   config set <key> <v>   set one setting   (alias: set <key> <v>)
@@ -700,7 +911,8 @@ cli_status() {
     echo "iriscale-voice $VERSION"
     echo "  config:   $CONF $( [ -f "$CONF" ] && echo '' || echo '(not created yet - using defaults)')"
     echo "  enabled:  $(cfg enabled true)   preset: $p   speaks on: $(preset_events "$p")"
-    echo "  quiet:    $(cfg quiet_hours none)   min_turn: $(cfg min_turn_seconds "$(preset_min_turn "$p")")s   cooldown: $(cfg repeat_cooldown 60)s"
+    echo "  quiet:    $(quiet_describe)"
+    echo "  turns:    min_turn: $(cfg min_turn_seconds "$(preset_min_turn "$p")")s   cooldown: $(cfg repeat_cooldown 60)s"
     echo "  review:   Claude: a key within $(idle_window_label) of finishing marks it reviewed after the idle window"
     echo "            Codex: DONE means finished; typing and review activity are not reported"
     [ "$(idle_window_label)" = 60s ] && echo "            60 s is Claude Code's default and too short if you let a finished session sit: run /iriscale-voice:review-window 10"
@@ -1473,6 +1685,10 @@ cli_sessions() {
         _mm=0; case $_msn in ''|*[!0-9]*) ;; *) [ "$now" -gt 0 ] && _mm=$(( (now - _msn) / 60 )) ;; esac
         printf "  ${M}in a meeting${N} ${D}(%s%s, %s min) - %s held, spoken when it ends${N}${EL}\n\n" "${_mr:-meeting}" "${_mapp:+ $_mapp}" "$_mm" "${_mh:-0}"
     fi
+    if quiet_check; then
+        _qn=$(quiet_held_count)
+        printf "  ${M}quiet hours${N} ${D}until %s - %s not spoken; your first prompt after hears what still waits${N}${EL}\n\n" "$(qfmt "$qe_m")" "$_qn"
+    fi
     if [ "$keys" = 1 ]; then printf "   %-26s %-13s %-6s %-8s %s\n" "SESSION" "STATE" "FOR" "AGENT" "LAST SAID"
     else printf "     %-26s %-13s %-6s %-8s %s\n" "SESSION" "STATE" "FOR" "AGENT" "LAST SAID"; fi
     [ "$keys" = 1 ] && : > "$STATE/board.rows"
@@ -1646,7 +1862,7 @@ cli_board() {
         t=$(date +%s 2>/dev/null); case $t in ""|*[!0-9]*) t=0 ;; esac
         if [ $(( t - last_prune )) -ge 60 ]; then prune_dead; last_prune=$t; fi
         sig=""
-        for sf in "$SESS"/* "$CLAUDE_DIR"/sessions/*.json "$STATE"/meeting.state; do [ -f "$sf" ] || continue; IFS= read -r l < "$sf" 2>/dev/null || :; sig="$sig$l"; done
+        for sf in "$SESS"/* "$CLAUDE_DIR"/sessions/*.json "$STATE"/meeting.state "$STATE"/quiet.held; do [ -f "$sf" ] || continue; IFS= read -r l < "$sf" 2>/dev/null || :; sig="$sig$l"; done
         # state files are multi-line; fold the whole file in
         for sf in "$SESS"/*; do [ -f "$sf" ] || continue; while IFS= read -r l || [ -n "$l" ]; do sig="$sig$l"; done < "$sf"; done
         if [ "$sig" != "$last_sig" ] || [ $(( t - last_paint )) -ge "$interval" ] || [ -n "$note" ]; then
@@ -1740,6 +1956,7 @@ case "$EVENT" in
     forget)  shift; cli_forget "$@"; exit $? ;;
     review-window) shift; cli_review_window "$@"; exit $? ;;
     meeting) shift; cli_meeting "$@"; exit $? ;;
+    quiet)   shift; cli_quiet "$@"; exit $? ;;
     meeting-watch) cli_meeting_watch; exit $? ;;   # (internal, detached) flush once the meeting is over
     meeting-flush) cli_meeting_flush; exit $? ;;   # (internal) say the held summary now
     tick)    shift; cli_tick "$@"; exit $? ;;      # (internal) apply the review lifecycle now
@@ -1901,16 +2118,43 @@ fi
 # SubagentStop, exactly so a hook can tell "done" from "paused until that work wakes me".
 # A Stop with work in flight is spoken as StepDone (verbose only) and shown as working;
 # a Stop that only waits for a cron is Scheduled. No field = older host = plain Stop.
-# Builtins only (hook path).
-bg_state=unknown; bg_n=0; bg_kind=""; bg_desc=""; bg_note=""; crons=0
+# Only work that ends on its own and wakes Claude counts (agents, workflows, a test run).
+# Watchers never end: an artifact's "live updates" monitor, a Monitor stream, a dev
+# server in a background shell. Counting them left a finished session "working" for
+# good and its "done" was never said (0.1.35). Builtins only (hook path).
+bg_watcher() {   # bg_watcher <type> <description> <command>: 0 = runs until stopped
+    case $1 in monitor|monitor_*|*_monitor) return 0 ;; esac
+    case $2 in 'live updates for'*) return 0 ;; esac
+    [ "$1" = shell ] || return 1
+    lc_to _bc " ${3:-$2} "          # older hosts put the command in the description
+    case $_bc in
+        *' dev '*|*' dev:'*|*' serve '*|*' server '*|*' start '*|*' watch '*|*'--watch'*|*' preview '*|*'tail -f'*|*'http.server'*|*' runserver'*|*' nodemon'*|*' uvicorn'*|*' flask run'*|*' storybook'*) return 0 ;;
+    esac
+    return 1
+}
+bg_state=unknown; bg_n=0; bg_kind=""; bg_desc=""; bg_note=""; crons=0; bg_watchers=0
 case $payload in
     *'"background_tasks":[]'*|*'"background_tasks": []'*) bg_state=empty ;;
     *'"background_tasks":['*|*'"background_tasks": ['*)
         bg_state=busy
         _r=${payload#*\"background_tasks\"}; _r=${_r%%\"session_crons\"*}
-        bg_kind=$(jget type "$_r"); bg_desc=$(jget description "$_r")
-        while :; do case $_r in *'"status":'*) bg_n=$((bg_n+1)); _r=${_r#*\"status\":} ;; *) break ;; esac; done
-        [ "$bg_n" -gt 0 ] || bg_n=1 ;;
+        case $_r in
+            *'"id":'*)   # one item per "id": (escaped quotes inside descriptions never match)
+                _r=${_r#*\"id\":}
+                while :; do
+                    case $_r in *'"id":'*) _it=${_r%%\"id\":*}; _r=${_r#*\"id\":} ;; *) _it=$_r; _r="" ;; esac
+                    _bt=$(jget type "$_it"); _bd=$(jget description "$_it"); _bk=$(jget command "$_it")
+                    if bg_watcher "$_bt" "$_bd" "$_bk"; then bg_watchers=$((bg_watchers+1))
+                    else
+                        bg_n=$((bg_n+1)); [ -n "$bg_kind" ] || { bg_kind=$_bt; bg_desc=$_bd; }
+                    fi
+                    [ -n "$_r" ] || break
+                done
+                [ "$bg_n" -gt 0 ] || bg_state=empty ;;   # only watchers left: the turn is done
+            *)  bg_kind=$(jget type "$_r"); bg_desc=$(jget description "$_r")
+                while :; do case $_r in *'"status":'*) bg_n=$((bg_n+1)); _r=${_r#*\"status\":} ;; *) break ;; esac; done
+                [ "$bg_n" -gt 0 ] || bg_n=1 ;;
+        esac ;;
 esac
 case $payload in
     *'"session_crons":[]'*|*'"session_crons": []'*) ;;
@@ -2008,10 +2252,22 @@ if [ "$EVENT" = "stamp" ]; then
             _lp=0; [ -f "$STATE/last_prompt" ] && { IFS= read -r _lp < "$STATE/last_prompt" || :; }; case $_lp in ''|*[!0-9]*) _lp=0 ;; esac
             [ "$NOW" -gt 0 ] && printf '%s\n' "$NOW" > "$STATE/last_prompt" 2>/dev/null
             cfgv _wb welcome_back 10
-            if [ "$_wb" -gt 0 ] 2>/dev/null && [ "$_lp" -gt 0 ] && [ $(( NOW - _lp )) -ge $(( _wb * 60 )) ]; then
-                _sum=$(pending_summary)
+            # quiet hours are over (or were switched off) and lines were held back in them:
+            # this prompt hears what still waits, whatever welcome_back says
+            _wpre="while you were away"; _qsum=""
+            if [ -f "$STATE/quiet.held" ] && ! quiet_check; then
+                _qn=0; _qsince=""
+                while IFS= read -r _l || [ -n "$_l" ]; do _qn=$((_qn+1)); [ -n "$_qsince" ] || _qsince=${_l%%|*}; done < "$STATE/quiet.held"
+                rm -f "$STATE/quiet.held" 2>/dev/null; case $_qsince in ''|*[!0-9]*) _qsince=0 ;; esac
+                _wpre="during quiet hours"
+                # every row that changed during the window, review rows too: nobody heard those "done"s
+                _qsum=$(meeting_summary "$_qsince")
+                [ -n "$_qsum" ] || _qsum="$_qn announcement$( [ "$_qn" -ne 1 ] && echo s ), nothing still needs you"
+            fi
+            if [ -n "$_qsum" ] || { [ "$_wb" -gt 0 ] 2>/dev/null && [ "$_lp" -gt 0 ] && [ $(( NOW - _lp )) -ge $(( _wb * 60 )) ]; }; then
+                if [ -n "$_qsum" ]; then _sum=$_qsum; else _sum=$(pending_summary); fi
                 if [ -n "$_sum" ]; then
-                    _wl="while you were away: $_sum"
+                    _wl="$_wpre: $_sum"
                     if [ -n "$IRISCALE_VOICE_DEBUG" ]; then echo "(welcome_back: would say: $_wl)"
                     else printf '{"session_id":"%s","message":"%s"}' "$sid" "$(clean "$_wl")" | sh "$0" WelcomeBack >/dev/null 2>&1 & fi
                 fi
@@ -2058,17 +2314,10 @@ if [ -z "$reason" ]; then
     esac
 fi
 
-if [ -z "$reason" ]; then
-    cfgv qh quiet_hours ""          # e.g. 22-8
-    if [ -n "$qh" ]; then
-        qs=${qh%-*}; qe=${qh#*-}; h=$(hour_now 2>/dev/null)
-        case $h in ''|*[!0-9]*) h="" ;; esac      # date unreachable -> skip quiet hours
-        if [ -n "$h" ]; then
-            if [ "$qs" -lt "$qe" ] 2>/dev/null; then [ "$h" -ge "$qs" ] && [ "$h" -lt "$qe" ] && reason="quiet hours ($qh)"
-            elif [ "$qs" -gt "$qe" ] 2>/dev/null; then { [ "$h" -ge "$qs" ] || [ "$h" -lt "$qe" ]; } && reason="quiet hours ($qh)"; fi
-        fi
-    fi
-fi
+# quiet hours are decided last (after mutes and min_turn below), so a line counted as
+# "not spoken because of quiet hours" is one that would really have been spoken
+quiet_skip=""
+[ -z "$reason" ] && quiet_check && quiet_skip="quiet hours ($(qfmt "$qs_m")-$(qfmt "$qe_m"))"
 
 if [ -z "$reason" ]; then
     cfgv only only_sessions ""; cfgv mute mute_sessions ""
@@ -2086,6 +2335,7 @@ if [ -z "$reason" ] && [ "$EVENT" = "Stop" ]; then
     cfgv min min_turn_seconds "$(preset_min_turn "$preset")"
     [ -n "$elapsed" ] && [ "$min" -gt 0 ] && [ "$elapsed" -lt "$min" ] && reason="turn took ${elapsed}s, under min_turn_seconds=$min"
 fi
+[ -z "$reason" ] && [ -n "$quiet_skip" ] && reason=$quiet_skip
 
 # ---------- phrase ------------------------------------------------------------
 case "$EVENT" in
@@ -2206,9 +2456,17 @@ if [ -n "$IRISCALE_VOICE_DEBUG" ]; then
     else echo "SPEAK [$EVENT] $line"; echo "      spoken as: $(clean "$(sayable "$say_line")")"; fi
     exit 0
 fi
-[ -n "$reason" ] && exit 0
-
 cfgv log log "$CLAUDE_DIR/iriscale-voice.log"
+if [ -n "$reason" ]; then
+    # quiet hours: say nothing, but leave a trace - the log shows it as Quiet, status and
+    # the board count it, and the first prompt after the window hears what still waits
+    if [ -n "$quiet_skip" ] && [ "$reason" = "$quiet_skip" ]; then
+        printf '%s|%s\n' "$NOW" "$line" >> "$STATE/quiet.held" 2>/dev/null
+        [ "$log" != none ] && printf '%s\tQuiet\t%s\n' "$(date '+%Y-%m-%dT%H:%M:%S')" "$line" >> "$log" 2>/dev/null
+    fi
+    exit 0
+fi
+
 if [ "$log" != "none" ]; then
     # keep the log bounded: roll it at ~1 MB (one older copy kept)
     if [ -f "$log" ] && [ "$(wc -c < "$log" 2>/dev/null)" -gt 1000000 ] 2>/dev/null; then mv -f "$log" "$log.1" 2>/dev/null; fi

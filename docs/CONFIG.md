@@ -35,7 +35,8 @@ The file is created the first time a setting is written (`config set`, a preset 
 | `preset` | `standard` | see above |
 | `enabled` | `true` | `false` = silent. `/iriscale-voice:mute` sets this |
 | `event.<Event>` | *(from preset)* | `on`/`off` — override one event regardless of preset. Events: `Stop`, `StopFailure`, `PermissionRequest`, `idle_prompt`, `agent_completed`, `SubagentStop`, `SessionEnd`, `StepDone` (turn paused, background work running), `Scheduled` (turn paused for a /loop or scheduled wake-up) |
-| `quiet_hours` | *(none)* | `22-8` style, 24-hour, may wrap midnight. Nothing speaks inside the window |
+| `quiet` | `on` | the switch for `quiet_hours`: `off` silences nothing and keeps the times. `/iriscale-voice:quiet on` / `off` |
+| `quiet_hours` | *(none)* | `start-end`, 24-hour, may wrap midnight: `22-8`, `22:30-7`. Nothing speaks inside the window; each line held back is logged as `Quiet`, `status` and the board count them, and your first prompt afterwards hears *"during quiet hours: payments needs your answer, billing ready for review"*. Set it with `/iriscale-voice:quiet 22-8`, `quiet start 23`, `quiet end 7`, `quiet 10:30pm-7am` |
 | `min_turn_seconds` | `30` (standard) / `0` | don't announce "done" for turns shorter than this. Errors and permission prompts ignore it — those always speak |
 | `say_elapsed` | `true` | append "after N minutes" to "done" when a turn ran 60 s or more |
 | `command_detail` | `redacted` | what a permission prompt says about the command. `redacted`: up to 60 characters with credential-looking words scrubbed — *"…to run git push origin main --force"*, *"…to run curl -H Authorization: Bearer [redacted]"*. `program`: the program and its first word only (*"…to run git push"*) — for shared offices and calls. `full`: verbatim, no scrubbing. The same text goes to the log |
@@ -45,10 +46,11 @@ The file is created the first time a setting is written (`config set`, a preset 
 | `pronounce` | *(none)* | how to say words the synthesizer gets wrong: `word=spoken` pairs, comma-separated, whole word, any case — `pronounce=iriscale=eye riss scale,naro=nah row`. Applied before the built-in fixes below |
 | `rate` | `0` | speaking speed, -10 (slow) to 10 (fast) |
 | `volume` | `100` | 0–100 (Windows only; others use system volume) |
-| `mic_aware` | `true` | Windows: hold an announcement while any app has the microphone open (Wispr Flow, voice typing, a call) so it cannot land in your dictation; if the mic opens mid-sentence, stop and say the line again once it closes. Uses the per-app record Windows keeps for its privacy indicator. macOS/Linux: planned |
+| `mic_aware` | `true` | Windows: hold an announcement while any app has the microphone open (Wispr Flow, voice typing, a call) so it cannot land in your dictation; if the mic opens mid-sentence, stop and say the line again once it closes. Asks the Windows audio engine which apps are capturing right now (live, every build), and also reads the per-app record behind the privacy indicator where Windows still writes it (Windows 11 26H2 stopped, November 2026). macOS/Linux: planned |
 | `mic_wait` | `30` | seconds to wait for the microphone to close before speaking anyway |
 | `meeting_aware` | `true` | Windows: hold announcements while you are in a meeting - a mic held longer than `meeting_after`, a camera open, or Do Not Disturb on (Meet, Zoom, Teams, note-takers and screen recorders all show up the same way) - and say one summary when it ends: *"while you were in a meeting: payments needs your answer, billing ready for review"*. The board and log keep everything meanwhile. macOS/Linux: planned; `meeting 45` holds by hand anywhere |
-| `meeting_after` | `2` | minutes a microphone must have been held before it counts as a meeting rather than dictation |
+| `meeting_after` | `2` | minutes a microphone must have been held before it counts as a meeting rather than dictation. A hold first noticed while a line is waiting (the call was already running) counts as a meeting once it outlasts `mic_wait` |
+| `mic_ignore` | *(none)* | Windows: apps that hold the mic all day without being a call, comma-separated (`obs64,discord`); `/iriscale-voice:meeting` names the app it sees. Krisp, NVIDIA Broadcast and Voicemeeter are always ignored |
 | `meeting_grace` | `60` | seconds the mic must stay free after a meeting before the held summary is spoken |
 | `meeting_summary` | `true` | `false` = drop held announcements silently when the meeting ends |
 | `respect_dnd` | `true` | Windows Do Not Disturb counts as a meeting (Windows turns it on when you duplicate your display to present) |
@@ -155,7 +157,7 @@ iriscale-voice meeting [on|off|N|status] # hold announcements by hand for N minu
 iriscale-voice config list         # every key: current value, default, meaning
 iriscale-voice config get preset
 iriscale-voice config set preset basic
-iriscale-voice config unset quiet_hours
+iriscale-voice quiet [on|off|start T|end T|S-E] # quiet hours: quiet on, quiet start 23, quiet end 7, quiet 22-8; no argument shows them
 iriscale-voice config path         # where the file is
 iriscale-voice mute | unmute
 iriscale-voice events              # every event, when it fires, what it says
