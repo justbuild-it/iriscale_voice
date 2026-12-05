@@ -968,7 +968,11 @@ if [ "$(sh "$S" status | sed -n "s/.*os: //p" | sed "s/ .*//")" = win ]; then
     [ "$?" = 3 ];                                                         ok $? 0 "  and refuses to speak (exit 3)"
     out=$(powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -Probe -Live auto -ConsentRoot "$FR\microphone" 2>/dev/null | tr -d '\r')
     case "$out" in mic=free|mic=inuse) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL live: the real audio-engine probe answers: $out" ;; esac
-    [ -f "$LQ/capture-1.dll" ];                                           ok $? 0 "live: the capture helper is compiled once and cached"
+    [ ! -f "$LQ/capture-1.dll" ];                                         ok $? 0 "live: the capture helper is compiled in memory, never written as a DLL (Smart App Control)"
+    : > "$LQ/capture-1.dll"; : > "$LQ/capture-1.dll.123.tmp"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -Probe -Live auto -ConsentRoot "$FR\microphone" >/dev/null 2>&1
+    [ ! -f "$LQ/capture-1.dll" ] && [ ! -f "$LQ/capture-1.dll.123.tmp" ]; ok $? 0 "live: a capture-1.dll left by 0.1.35 is removed"
+    ! grep -q 'OutputAssembly\|Add-Type -Path' "$SPK";                    ok $? 0 "speak.ps1 never loads a compiled DLL from disk"
     # end to end through the hook: a call already running (live, past mic_wait) queues the line
     sh "$S" set mic_wait 2 >/dev/null; rm -f "$LQ/meeting.queue" "$LQ/meeting.state" "$LQ/mic.seen"
     printf '%s' '{"session_id":"lv-1","cwd":"/x/billing","reason":"rate_limit"}' | IRISCALE_VOICE_DEBUG= IRISCALE_VOICE_LIVE_MIC=chrome.exe sh "$S" StopFailure >/dev/null 2>&1

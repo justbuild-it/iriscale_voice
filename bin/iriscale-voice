@@ -9,7 +9,7 @@
 # Strict POSIX sh, zero dependencies: no jq, node, python. Speech uses whatever the
 # OS ships: PowerShell/System.Speech (Windows), say (macOS), spd-say/espeak (Linux).
 
-VERSION="0.1.35"
+VERSION="0.1.36"
 EVENT="${1:-Stop}"
 # Old Codex processes can retain notify configuration until restarted. Never
 # accept that unscoped stream: it includes Codex's internal temporary requests.
@@ -457,20 +457,15 @@ public static class IriscaleVoiceCapture {
   } }
 '@
 $script:capTried = $false; $script:capOk = $false
-function CapReady {   # load the helper once per process; compiled once into capture-1.dll next to this file
+function CapReady {   # compile the helper in memory, once per process
+  # Never write it to disk and load it from there: an unsigned DLL loaded from a file is
+  # blocked by Smart App Control / WDAC, and Windows shows "Part of this app has been
+  # blocked" each time (0.1.35 cached capture-1.dll and did exactly that).
   if ($script:capTried) { return $script:capOk }
   $script:capTried = $true
-  try {
-    $dll = Join-Path $PSScriptRoot 'capture-1.dll'
-    if (-not (Test-Path -LiteralPath $dll)) {
-      $tmp = "$dll.$PID.tmp"
-      Add-Type -TypeDefinition $capCode -OutputAssembly $tmp -OutputType Library -ErrorAction Stop
-      try { Move-Item -LiteralPath $tmp -Destination $dll -ErrorAction Stop } catch { Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue }
-    }
-    Add-Type -Path $dll -ErrorAction Stop; $script:capOk = $true
-  } catch {
-    try { Add-Type -TypeDefinition $capCode -ErrorAction Stop; $script:capOk = $true } catch {}
-  }
+  Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'capture-1.dll*' -ErrorAction SilentlyContinue |
+    Remove-Item -Force -ErrorAction SilentlyContinue   # leftover from 0.1.35
+  try { Add-Type -TypeDefinition $capCode -ErrorAction Stop; $script:capOk = $true } catch {}
   return $script:capOk
 }
 # apps that hold the mic all day without being a call (noise filters, virtual mixers) + mic_ignore

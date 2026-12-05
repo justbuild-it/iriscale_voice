@@ -5,6 +5,22 @@ versions follow [SemVer](https://semver.org/). Every entry links the PR that shi
 
 ## [Unreleased]
 
+## [0.1.36] - 2026-12-05
+
+### Fixed
+- **Windows showed "Part of this app has been blocked … capture-1.dll".** 0.1.35 compiled
+  its live-microphone helper once and cached it as `capture-1.dll` next to the runtime
+  state. That file is built on your machine, so it is unsigned, and Windows Smart App
+  Control (and WDAC policies) block unsigned DLLs loaded from disk, with a Windows Security
+  pop-up each time. Detection kept working through an in-memory fallback, but the pop-up
+  came back on announcements and meeting checks. The helper is now always compiled in
+  memory (about a quarter of a second, in the background speaker) and nothing is written
+  to disk; the `capture-1.dll` left by 0.1.35 is deleted on first use. Verified on a
+  machine with Smart App Control on: no code-integrity events. Nothing was harmful: the
+  file was iriscale voice's own code, and Windows did what it is meant to do.
+
+Smart App Control fix: [#54](https://github.com/justbuild-it/iriscale_voice/pull/54).
+
 ## [0.1.35] - 2026-12-05
 
 ### Fixed
@@ -20,8 +36,8 @@ versions follow [SemVer](https://semver.org/). Every entry links the PR that shi
   The registry record is still used for its start time where Windows writes it, and an
   entry left open there is ignored when nobody is actually capturing. While a hold is in
   progress any mic hold continues the meeting, so the post-meeting summary can no longer
-  be spoken into a call that is still running. The capture helper is compiled once and
-  cached (`capture-1.dll`).
+  be spoken into a call that is still running. The capture helper was compiled once and
+  cached (`capture-1.dll`); 0.1.36 removed the cache (Smart App Control blocked it).
 - **A finished session could stay "working" for ever.** A Stop is "paused, not done" while
   background work runs, but an artifact's *live updates* monitor, a Monitor stream or a
   dev server in a background shell never ends, so the session never said "done" and sat
@@ -729,7 +745,8 @@ First release as a Claude Code plugin.
 ### Removed
 - `userConfig` block from `plugin.json`: it made the CLI nag on every install.
 
-[Unreleased]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.35...HEAD
+[Unreleased]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.36...HEAD
+[0.1.36]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.35...v0.1.36
 [0.1.35]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.34...v0.1.35
 [0.1.34]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.33...v0.1.34
 [0.1.30]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.29...v0.1.30
