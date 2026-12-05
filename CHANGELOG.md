@@ -5,6 +5,44 @@ versions follow [SemVer](https://semver.org/). Every entry links the PR that shi
 
 ## [Unreleased]
 
+## [0.1.35] - 2026-12-05
+
+### Fixed
+- **Meeting detection stopped working on Windows 11 26H2.** Since early November 2026
+  Windows no longer writes the per-app microphone record (`LastUsedTimeStart/Stop` under
+  `CapabilityAccessManager\ConsentStore`) for any app; the history moved to a database
+  ordinary users cannot read. Every call looked "free", so announcements were spoken into
+  Meet, Teams and Zoom again, and dictation was no longer waited out either. The speaker
+  now asks the Windows audio engine which apps are capturing right now (WASAPI capture
+  sessions on every input device). That has no start time, so the speaker times each hold
+  itself (`mic.seen` next to the runtime state), and a hold first noticed while a line is
+  waiting counts as a call once it outlasts `mic_wait` (dictation lets go within seconds).
+  The registry record is still used for its start time where Windows writes it, and an
+  entry left open there is ignored when nobody is actually capturing. While a hold is in
+  progress any mic hold continues the meeting, so the post-meeting summary can no longer
+  be spoken into a call that is still running. The capture helper is compiled once and
+  cached (`capture-1.dll`).
+- **A finished session could stay "working" for ever.** A Stop is "paused, not done" while
+  background work runs, but an artifact's *live updates* monitor, a Monitor stream or a
+  dev server in a background shell never ends, so the session never said "done" and sat
+  as *working* on the board. Those watchers no longer count; agents, workflows and finite
+  shells (a test run) still do.
+- **Quiet hours were invisible.** Lines skipped inside quiet hours left no trace, so
+  silence after 22:00 looked like a broken plugin. They are now logged as `Quiet`,
+  counted by `status` (*quiet now until 08:00, 3 announcements not spoken*) and the board
+  header, and your first prompt after the window hears *"during quiet hours: payments needs
+  your answer, billing ready for review"* - including sessions that finished, since nobody
+  heard those "done"s.
+
+### Added
+- **`/iriscale-voice:quiet`** (CLI: `iriscale-voice quiet`): `on` and `off` (keeps the
+  times, new `quiet` setting), `start 23` / `end 7` change one end, `22-8`, `22:30-7` or
+  `10:30pm-7am` set both, `clear` removes them, no argument shows them. Configs with only
+  `quiet_hours` keep working (on).
+- `mic_ignore`: apps that hold the mic all day without being a call (OBS, a voice chat);
+  Krisp, NVIDIA Broadcast and Voicemeeter are ignored by default. `meeting` names the app
+  it sees, so you know what to add.
+
 ## [0.1.34] - 2026-10-19
 
 ### Added
@@ -691,7 +729,8 @@ First release as a Claude Code plugin.
 ### Removed
 - `userConfig` block from `plugin.json`: it made the CLI nag on every install.
 
-[Unreleased]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.34...HEAD
+[Unreleased]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.35...HEAD
+[0.1.35]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.34...v0.1.35
 [0.1.34]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.33...v0.1.34
 [0.1.30]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.29...v0.1.30
 [0.1.31]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.30...v0.1.31
