@@ -4,7 +4,7 @@ Version 1.2 · 2026-12-05
 
 | version | date | PR | change |
 |---|---|---|---|
-| 1.2 | 2026-12-05 | (this PR) | 0.1.35 fix release inserted; planned 0.1.35-0.1.42 moved to 0.1.36-0.1.43 |
+| 1.2 | 2026-12-05 | #53 | 0.1.35 fix release inserted; planned 0.1.35-0.1.42 moved to 0.1.36-0.1.43 |
 | 1.1 | 2026-10-19 | #52 | 0.1.29-0.1.33 rows now say what actually shipped; 0.1.34 meeting awareness; displaced items moved to 0.1.39-0.1.42 |
 | 1.0 | 2026-09-19 | #51 | table as of 0.1.33, unversioned before this |
 
