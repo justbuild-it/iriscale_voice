@@ -1,9 +1,10 @@
 # Roadmap
 
-Version 1.3 · 2026-12-05
+Version 1.4 · 2026-12-07
 
 | version | date | PR | change |
 |---|---|---|---|
+| 1.4 | 2026-12-07 | #55 | 0.1.36 shipped; 0.1.37 dictation and summary fixes inserted; planned 0.1.37-0.1.44 moved to 0.1.38-0.1.45 |
 | 1.3 | 2026-12-05 | #54 | 0.1.35 shipped; 0.1.36 Smart App Control fix inserted; planned 0.1.36-0.1.43 moved to 0.1.37-0.1.44 |
 | 1.2 | 2026-12-05 | #53 | 0.1.35 fix release inserted; planned 0.1.35-0.1.42 moved to 0.1.36-0.1.43 |
 | 1.1 | 2026-10-19 | #52 | 0.1.29-0.1.33 rows now say what actually shipped; 0.1.34 meeting awareness; displaced items moved to 0.1.39-0.1.42 |
@@ -56,15 +57,16 @@ Each release is small and ships as soon as it's done. Target contents, in order:
 | 0.1.33 | Passive Codex status (DONE without acknowledgement); automatic npm publishing on release; review reminders opt-in (PRs #48-#50) | shipped 2026-09-19 |
 | 0.1.34 | Meeting awareness: announcements held while in a meeting (mic over 2 min, camera, Do Not Disturb), one summary afterwards; `meeting` manual hold | shipped 2026-10-19 |
 | 0.1.35 | Fixes: meeting detection reads live audio capture (Windows 11 26H2 stopped writing the registry record); background watchers no longer hold "done"; quiet hours `quiet on/off/start/end`, held lines logged and summarised | shipped 2026-12-05 |
-| 0.1.36 | Fix: the live-mic helper is compiled in memory; 0.1.35 cached it as an unsigned `capture-1.dll`, which Smart App Control blocked with a "Part of this app has been blocked" pop-up | this PR |
-| 0.1.37 | Toast / Notification Center / notify-send alongside speech; earcons mode | planned |
-| 0.1.38 | Per-session voice signatures; stamp housekeeping | planned |
-| 0.1.39 | Windows-without-Git-Bash PowerShell fallback | planned |
-| 0.1.40 | Windsurf, Cline, Aider (done-only) | planned |
-| 0.1.41 | Copilot CLI + Grok Build + Gemini CLI install snippets | planned |
-| 0.1.42 | Microphone and meeting awareness on macOS (CoreAudio) and Linux (PulseAudio/PipeWire) | planned |
-| 0.1.43 | Speak a one-line summary of what was done (`last_assistant_message` is on the Stop payload) | planned |
-| 0.1.44 | Junie, Cursor, Devin, OpenCode/Kilo adapters | planned |
+| 0.1.36 | Fix: the live-mic helper is compiled in memory; 0.1.35 cached it as an unsigned `capture-1.dll`, which Smart App Control blocked with a "Part of this app has been blocked" pop-up | shipped 2026-12-05 |
+| 0.1.37 | Fixes: dictation tools (Wispr Flow, ...) are waited out and never counted as a meeting; lines wait until the mic has been quiet `mic_settle` s; the speak lock stays fresh while waiting so lines queue instead of overlapping; summaries after a meeting or quiet hours are spoken only if something still needs you | this PR |
+| 0.1.38 | Toast / Notification Center / notify-send alongside speech; earcons mode | planned |
+| 0.1.39 | Per-session voice signatures; stamp housekeeping | planned |
+| 0.1.40 | Windows-without-Git-Bash PowerShell fallback | planned |
+| 0.1.41 | Windsurf, Cline, Aider (done-only) | planned |
+| 0.1.42 | Copilot CLI + Grok Build + Gemini CLI install snippets | planned |
+| 0.1.43 | Microphone and meeting awareness on macOS (CoreAudio) and Linux (PulseAudio/PipeWire) | planned |
+| 0.1.44 | Speak a one-line summary of what was done (`last_assistant_message` is on the Stop payload) | planned |
+| 0.1.45 | Junie, Cursor, Devin, OpenCode/Kilo adapters | planned |
 | later | macOS/Linux bar plugins; Windows tray (opt-in); macOS/Linux live verification as users report | |
 | out of scope | **Selecting the terminal tab inside an IDE.** Real setups run several IDE windows across screens, each with several terminal tabs; IDE tabs are not addressable from outside. The board raises the correct window and names the tab. Windows Terminal tabs via UI Automation remains a possible opt-in if sessions run there. | decided 2026-08-28 |
 

@@ -5,6 +5,32 @@ versions follow [SemVer](https://semver.org/). Every entry links the PR that shi
 
 ## [Unreleased]
 
+## [0.1.37] - 2026-12-07
+
+### Fixed
+- **Announcements talked over dictation.** Dictation comes in bursts: a line started in
+  the pause between two sentences was cut when the mic reopened, then restarted as soon
+  as it closed again, so it kept talking over you. Lines now wait until the mic has been
+  quiet for `mic_settle` seconds (default 3) before speaking, and again before each
+  retry. While a speaker waits it keeps the speak lock fresh, so the next announcement
+  queues behind it instead of deciding after 20 s that the lock was stale and speaking
+  on top.
+- **A long dictation was taken for a meeting.** Since 0.1.35 a mic still held after
+  `mic_wait` (30 s) counted as a call, so dictating for more than 30 s queued the line
+  and later said *"while you were in a meeting: 1 announcement, nothing still needs
+  you"*. Dictation tools are now recognised by name (Wispr Flow, Superwhisper, Dragon,
+  Voice Access, Talon, Aqua Voice, Willow; add more with `dictation_apps`). Their hold is
+  waited out for up to 10 minutes and never counts as a meeting. A call app holding the
+  mic at the same time still does.
+- **Summaries that said nothing.** After a meeting or quiet hours, if nothing still
+  needs you, nothing is said. The log keeps an `AfterMeeting (not spoken: N held,
+  nothing still needs you)` line.
+
+### Added
+- Settings `mic_settle` and `dictation_apps`.
+
+Dictation and summary fixes: [#55](https://github.com/justbuild-it/iriscale_voice/pull/55).
+
 ## [0.1.36] - 2026-12-05
 
 ### Fixed
@@ -745,7 +771,8 @@ First release as a Claude Code plugin.
 ### Removed
 - `userConfig` block from `plugin.json`: it made the CLI nag on every install.
 
-[Unreleased]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.36...HEAD
+[Unreleased]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.37...HEAD
+[0.1.37]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.36...v0.1.37
 [0.1.36]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.35...v0.1.36
 [0.1.35]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.34...v0.1.35
 [0.1.34]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.33...v0.1.34

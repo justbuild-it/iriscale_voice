@@ -23,12 +23,13 @@ you're on and then switch. That's the whole product.
 - Presets from *"just tell me when it's done"* to *"tell me everything"*
 - **Dictating?** On Windows it waits while any app has the microphone open (Wispr Flow, voice
   typing, a call) and, if the mic opens mid-sentence, stops and repeats itself afterwards —
-  its words stay out of your transcript. Off with `mic_aware=false`.
+  its words stay out of your transcript. It speaks only after the mic has been quiet for a few
+  seconds, and a long dictation is never mistaken for a meeting. Off with `mic_aware=false`.
 - **In a meeting?** Nothing is spoken while a mic has been held over two minutes, a camera is
   open, or Do Not Disturb is on (Meet, Zoom, Teams, a recording). The mic check asks the
   Windows audio engine who is capturing right now, so it keeps working on Windows 11 26H2. The board keeps updating,
   and when the meeting ends you hear one line: *"while you were in a meeting: payments needs
-  your answer, billing ready for review."* `/iriscale-voice:meeting 45` holds by hand (phone
+  your answer, billing ready for review."* (nothing, if nothing needs you). `/iriscale-voice:meeting 45` holds by hand (phone
   calls, listen-only joins). Windows today; macOS and Linux planned.
 - Waits for background agents: a turn that pauses while subagents run is *working*, not
   "done", and Claude Code's own "waiting for you" is ignored until the job really ends.
@@ -111,7 +112,7 @@ Windows without Node? The PowerShell installer does the same job, and additional
 up tab completion (Git for Windows is its only prerequisite):
 
 ```powershell
-irm https://raw.githubusercontent.com/justbuild-it/iriscale_voice/v0.1.36/install.ps1 | iex
+irm https://raw.githubusercontent.com/justbuild-it/iriscale_voice/v0.1.37/install.ps1 | iex
 ```
 
 Prefer to read either installer first? [SECURITY.md](SECURITY.md) shows how.

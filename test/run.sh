@@ -814,7 +814,8 @@ out=$(sh "$S" meeting-flush); [ -z "$out" ] && [ ! -f "$MQ/meeting.queue" ]; ok 
 sh "$S" unset meeting_summary >/dev/null
 sh "$S" forget --all >/dev/null; printf 'other|a\nother|b\n' > "$MQ/meeting.queue"; printf 'since=1\nreason=mic\napp=chrome.exe\nminutes=9\nheld=2\n' > "$MQ/meeting.state"
 out=$(sh "$S" meeting-flush)
-case "$out" in *"while you were in a meeting: 2 announcements, nothing still needs you"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL nothing-pending summary: $out" ;; esac
+[ -z "$out" ] && [ ! -f "$MQ/meeting.queue" ] && [ ! -f "$MQ/meeting.state" ]; ok $? 0 "nothing still needs you after a meeting: nothing is said (0.1.37)"
+grep -q "AfterMeeting	(not spoken: 2 held, nothing still needs you)" "$CLAUDE_CONFIG_DIR/iriscale-voice.log"; ok $? 0 "  the log keeps the trace"
 # the watcher: with meeting awareness off there is nothing to wait for, so it flushes after the grace period
 sh "$S" set meeting_aware false >/dev/null; sh "$S" set meeting_grace 1 >/dev/null
 unset IRISCALE_VOICE_NO_WATCHER
@@ -912,7 +913,8 @@ out=$(printf '%s' '{"session_id":"qa-3","cwd":"/x/other","hook_event_name":"User
 [ -z "$out" ];                                                            ok $? 0 "  said once"
 sh "$S" forget --all >/dev/null; printf '%s|x\n' "$(date +%s)" > "$QR/quiet.held"
 out=$(printf '%s' '{"session_id":"qa-4","cwd":"/x/other","hook_event_name":"UserPromptSubmit","source":"user"}' | sh "$S" stamp)
-case "$out" in *"during quiet hours: 1 announcement, nothing still needs you"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL after quiet hours with nothing pending: $out" ;; esac
+case "$out" in *"during quiet hours"*|*"nothing still needs you"*) fail=$((fail+1)); echo "FAIL after quiet hours with nothing pending must say nothing: $out" ;; *) pass=$((pass+1)) ;; esac
+[ ! -f "$QR/quiet.held" ];                                                ok $? 0 "  and still clears the count"
 sh "$S" --help | grep -q 'quiet \[on|off|start T|end T|S-E\]';            ok $? 0 "help lists quiet"
 sh "$S" config list | grep -q '^quiet ';                                  ok $? 0 "quiet is a documented setting"
 grep -q 'iriscale-voice" quiet $ARGUMENTS' "$here/../commands/quiet.md";  ok $? 0 "/iriscale-voice:quiet passes everything to the quiet command"
@@ -973,15 +975,35 @@ if [ "$(sh "$S" status | sed -n "s/.*os: //p" | sed "s/ .*//")" = win ]; then
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -Probe -Live auto -ConsentRoot "$FR\microphone" >/dev/null 2>&1
     [ ! -f "$LQ/capture-1.dll" ] && [ ! -f "$LQ/capture-1.dll.123.tmp" ]; ok $? 0 "live: a capture-1.dll left by 0.1.35 is removed"
     ! grep -q 'OutputAssembly\|Add-Type -Path' "$SPK";                    ok $? 0 "speak.ps1 never loads a compiled DLL from disk"
+    # dictation tools (0.1.37): a long dictation is not a call, and is waited out
+    now=$(date +%s); printf 'Wispr_Flow.exe|%s|%s\n' $((now - 300)) $((now - 10)) > "$SEEN"
+    [ "$(CLL -Live Wispr_Flow.exe)" = "state=dictation reason=mic app=Wispr_Flow.exe minutes=5" ]; ok $? 0 "dictation: Wispr Flow held 5 minutes is dictation, never a meeting"
+    printf 'Wispr_Flow.exe|%s|%s\nchrome.exe|%s|%s\n' $((now - 300)) $((now - 10)) $((now - 300)) $((now - 10)) > "$SEEN"
+    [ "$(CLL -Live Wispr_Flow.exe,chrome.exe)" = "state=meeting reason=mic app=chrome.exe minutes=5" ]; ok $? 0 "  a call app holding the mic alongside it is still a meeting"
+    printf 'myvoice.exe|%s|%s\n' $((now - 300)) $((now - 10)) > "$SEEN"
+    [ "$(CLL -Live myvoice.exe -Dictation 'MyVoice')" = "state=dictation reason=mic app=myvoice.exe minutes=5" ]; ok $? 0 "  dictation_apps adds more"
+    rm -f "$SEEN"; t0=$(date +%s)
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -MicAware -MeetingAware -MeetingAfter 120 -MicWait 1 -DictationWait 4 -Settle 1 -Volume 0 -Live Wispr_Flow.exe -SeenFile "$SEEN" -ConsentRoot "$FR\microphone" -WebcamRoot "$FR\webcam" -NotifRoot "$FR\notif" -Text "x" >/dev/null 2>&1; rc=$?
+    [ "$rc" = 0 ] && [ $(( $(date +%s) - t0 )) -ge 4 ];                  ok $? 0 "dictation past mic_wait is waited out (not queued as a call)"
+    t0=$(date +%s)
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -MicAware -Settle 3 -Volume 0 -Live none -ConsentRoot "$FR\microphone" -Text "x" >/dev/null 2>&1
+    [ $(( $(date +%s) - t0 )) -ge 3 ];                                    ok $? 0 "mic_settle: speaks only after the mic has been quiet that long"
+    LKD="$LQ/lock.test"; rm -rf "$LKD"; mkdir "$LKD"; touch -d '-5 minutes' "$LKD" 2>/dev/null || touch -t 202001010000 "$LKD"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -MicAware -MicWait 1 -DictationWait 2 -Settle 1 -Volume 0 -Live Wispr_Flow.exe -LockDir "$LKD" -ConsentRoot "$FR\microphone" -Text "x" >/dev/null 2>&1
+    [ -z "$(find "$LKD" -maxdepth 0 -mmin +1 2>/dev/null)" ];             ok $? 0 "  waiting keeps the speak lock fresh (the next line queues, never talks over)"
+    rm -rf "$LKD" "$SEEN"
     # end to end through the hook: a call already running (live, past mic_wait) queues the line
     sh "$S" set mic_wait 2 >/dev/null; rm -f "$LQ/meeting.queue" "$LQ/meeting.state" "$LQ/mic.seen"
+    # speakers detached by earlier tests may still hold the speak lock (each waits mic_settle): let them finish first
+    i=0; while [ $i -lt 90 ] && [ -d "$LQ/speak.lock" ]; do sleep 1; i=$((i+1)); done
     printf '%s' '{"session_id":"lv-1","cwd":"/x/billing","reason":"rate_limit"}' | IRISCALE_VOICE_DEBUG= IRISCALE_VOICE_LIVE_MIC=chrome.exe sh "$S" StopFailure >/dev/null 2>&1
-    i=0; while [ $i -lt 25 ] && [ ! -f "$LQ/meeting.queue" ]; do sleep 1; i=$((i+1)); done
+    i=0; while [ $i -lt 45 ] && [ ! -f "$LQ/meeting.queue" ]; do sleep 1; i=$((i+1)); done
     grep -q '^action|billing' "$LQ/meeting.queue";                      ok $? 0 "e2e live: the line is queued, not spoken into the call"
     grep -q '^app=chrome.exe' "$LQ/meeting.state";                       ok $? 0 "  meeting.state names the capturing app"
     IRISCALE_VOICE_LIVE_MIC=chrome.exe sh "$S" meeting | grep -q 'in a meeting (mic held 0 min by chrome.exe)'; ok $? 0 "  meeting reports it"
     sh "$S" unset mic_wait >/dev/null; rm -f "$LQ/meeting.queue" "$LQ/meeting.state" "$LQ/mic.seen" "$SEEN"
     sh "$S" config list | grep -q '^mic_ignore ';                         ok $? 0 "mic_ignore is a documented setting"
+    sh "$S" config list | grep -q '^mic_settle ' && sh "$S" config list | grep -q '^dictation_apps '; ok $? 0 "mic_settle and dictation_apps are documented settings"
 fi
 unset IRISCALE_VOICE_NO_WATCHER
 sleep 4   # let stubbed background speakers finish before the trap removes the shim dir
