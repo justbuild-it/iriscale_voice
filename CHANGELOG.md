@@ -5,6 +5,24 @@ versions follow [SemVer](https://semver.org/). Every entry links the PR that shi
 
 ## [Unreleased]
 
+## [0.1.39] - 2026-12-12
+
+### Fixed
+- **The session board opened, and stayed, on an old version.** Claude Code keeps every
+  plugin version it has fetched, and a window opened before an update keeps running the
+  old one. Its next event could open the board from that copy, and a running board never
+  changed version. The board now starts from the newest installed copy (sibling plugin
+  versions and the Windows launcher), and once a minute it checks for a newer one and
+  hands over to it in the same window.
+- **Doubled header lines and leftover text at the top of the board.** A row is wider
+  than the 84-column window, so rows wrapped and the frame scrolled. The next repaint
+  starts at the top left, and the title and column-header lines did not clear to the
+  end of the line, so old text showed through. The board now turns line wrapping off
+  while it runs (long rows are clipped), every line clears to its end, and a resized
+  window is cleared and repainted.
+
+Board fixes: [#57](https://github.com/justbuild-it/iriscale_voice/pull/57).
+
 ## [0.1.38] - 2026-12-12
 
 ### Fixed
@@ -788,7 +806,8 @@ First release as a Claude Code plugin.
 ### Removed
 - `userConfig` block from `plugin.json`: it made the CLI nag on every install.
 
-[Unreleased]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.38...HEAD
+[Unreleased]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.39...HEAD
+[0.1.39]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.38...v0.1.39
 [0.1.38]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.37...v0.1.38
 [0.1.37]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.36...v0.1.37
 [0.1.36]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.35...v0.1.36
