@@ -5,6 +5,23 @@ versions follow [SemVer](https://semver.org/). Every entry links the PR that shi
 
 ## [Unreleased]
 
+## [0.1.38] - 2026-12-12
+
+### Fixed
+- **No announcements at all, while the session board kept working.** Every line is spoken
+  by Windows PowerShell, and Windows keeps one Volume Mixer level per program. Wispr
+  Flow's "mute audio while dictating" turns down whatever is playing when you start to
+  dictate. When that was an announcement, the speaker stopped (it gives way to
+  dictation) and exited before Wispr turned it back up, so PowerShell stayed at 0% and
+  every later line was silent. Before each line the speaker now checks its own level:
+  at 0% or muted, it sets it back to 100% and the log says `VolumeRestored`. Any other
+  level is left as you set it.
+
+### Added
+- Setting `restore_volume` (default `true`; `false` never touches the Volume Mixer).
+
+Volume Mixer self-restore: [#56](https://github.com/justbuild-it/iriscale_voice/pull/56).
+
 ## [0.1.37] - 2026-12-07
 
 ### Fixed
@@ -771,7 +788,8 @@ First release as a Claude Code plugin.
 ### Removed
 - `userConfig` block from `plugin.json`: it made the CLI nag on every install.
 
-[Unreleased]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.37...HEAD
+[Unreleased]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.38...HEAD
+[0.1.38]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.37...v0.1.38
 [0.1.37]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.36...v0.1.37
 [0.1.36]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.35...v0.1.36
 [0.1.35]: https://github.com/justbuild-it/iriscale_voice/compare/v0.1.34...v0.1.35
