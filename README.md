@@ -64,8 +64,9 @@ Inside Claude Code:
 
 Then run `/iriscale-voice:test` — you should hear it. Silent on Windows? The same command
 says why: Windows keeps a per-app volume for PowerShell in the Volume Mixer, and every
-announcement is spoken through PowerShell, so a stray drag to 0% there mutes the plugin
-everywhere. `/iriscale-voice:test --fix` puts it back to 100%. (Type `/iriscale-voice:` and autocomplete lists every command.) That's it; the `standard` preset is on.
+announcement is spoken through PowerShell, so a stray drag to 0% there (or a dictation tool
+that mutes other audio while you talk, such as Wispr Flow) mutes the plugin everywhere.
+Each announcement now sets it back to 100% itself (`restore_volume`), and `/iriscale-voice:test --fix` does it at once. (Type `/iriscale-voice:` and autocomplete lists every command.) That's it; the `standard` preset is on.
 
 > Windows: hooks run through Git Bash, which nearly every Claude Code install on
 > Windows already has. If `sh` isn't on your PATH, install
@@ -112,7 +113,7 @@ Windows without Node? The PowerShell installer does the same job, and additional
 up tab completion (Git for Windows is its only prerequisite):
 
 ```powershell
-irm https://raw.githubusercontent.com/justbuild-it/iriscale_voice/v0.1.37/install.ps1 | iex
+irm https://raw.githubusercontent.com/justbuild-it/iriscale_voice/v0.1.38/install.ps1 | iex
 ```
 
 Prefer to read either installer first? [SECURITY.md](SECURITY.md) shows how.

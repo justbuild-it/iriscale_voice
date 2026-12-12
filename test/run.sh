@@ -520,6 +520,8 @@ sh "$S" --help | grep -q "forget <name";                   ok $? 0 "help lists f
 # Volume Mixer verdicts (Windows): pure string logic, checked everywhere via the hidden mixer-verdict entry.
 sh "$S" mixer-verdict "app=0 appmuted=False master=50 mastermuted=False fixed=False" | grep -q "at 0% in the Volume Mixer.*test --fix"; ok $? 0 "mixer: 0% app level warns and names test --fix"
 sh "$S" mixer-verdict "app=100 appmuted=True master=50 mastermuted=False fixed=False" | grep -q "muted in the Volume Mixer"; ok $? 0 "mixer: muted app warns"
+sh "$S" mixer-verdict "app=0 appmuted=False master=50 mastermuted=False fixed=False" | grep -q "set it back to 100% themselves (restore_volume)"; ok $? 0 "mixer: 0% says announcements restore it (restore_volume)"
+sh "$S" set restore_volume false >/dev/null; sh "$S" mixer-verdict "app=0 appmuted=False master=50 mastermuted=False fixed=False" | grep -q "every announcement is silent"; ok $? 0 "  restore_volume false: every announcement stays silent"; sh "$S" unset restore_volume >/dev/null
 [ -z "$(sh "$S" mixer-verdict "app=100 appmuted=False master=50 mastermuted=False fixed=False")" ]; ok $? 0 "mixer: healthy levels print nothing"
 sh "$S" mixer-verdict "app=12 appmuted=False master=50 mastermuted=False fixed=False" | grep -q "note: Windows PowerShell is at 12%"; ok $? 0 "mixer: low app level is a note"
 sh "$S" mixer-verdict "app=100 appmuted=False master=50 mastermuted=False fixed=True" | grep -q "restored Windows PowerShell to 100%"; ok $? 0 "mixer: --fix reports the restore"
@@ -975,6 +977,14 @@ if [ "$(sh "$S" status | sed -n "s/.*os: //p" | sed "s/ .*//")" = win ]; then
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -Probe -Live auto -ConsentRoot "$FR\microphone" >/dev/null 2>&1
     [ ! -f "$LQ/capture-1.dll" ] && [ ! -f "$LQ/capture-1.dll.123.tmp" ]; ok $? 0 "live: a capture-1.dll left by 0.1.35 is removed"
     ! grep -q 'OutputAssembly\|Add-Type -Path' "$SPK";                    ok $? 0 "speak.ps1 never loads a compiled DLL from disk"
+    # restore_volume (0.1.38): a speaker left at 0% in the Volume Mixer sets itself back to 100%
+    # (-MixerCheck silences this program, runs the restore, reports, and puts the level back)
+    out=$(powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -MixerCheck -KeepMixer 2>/dev/null | tr -d '\r')
+    case "$out" in mixer=0|mixer=unavailable) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL restore_volume false: a 0% speaker is left alone: $out" ;; esac
+    out=$(powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SPK" -MixerCheck 2>/dev/null | tr -d '\r')
+    case "$out" in mixer=100|mixer=unavailable) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL restore_volume: a speaker at 0% in the Volume Mixer is set back to 100%: $out" ;; esac
+    [ "$out" = mixer=unavailable ] && echo "  (no audio endpoint here: the Volume Mixer checks ran in their no-device form)"
+    sh "$S" config list | grep -q '^restore_volume ';                     ok $? 0 "restore_volume is a documented setting"
     # dictation tools (0.1.37): a long dictation is not a call, and is waited out
     now=$(date +%s); printf 'Wispr_Flow.exe|%s|%s\n' $((now - 300)) $((now - 10)) > "$SEEN"
     [ "$(CLL -Live Wispr_Flow.exe)" = "state=dictation reason=mic app=Wispr_Flow.exe minutes=5" ]; ok $? 0 "dictation: Wispr Flow held 5 minutes is dictation, never a meeting"
