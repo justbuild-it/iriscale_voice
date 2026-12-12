@@ -525,6 +525,26 @@ sh "$S" set restore_volume false >/dev/null; sh "$S" mixer-verdict "app=0 appmut
 [ -z "$(sh "$S" mixer-verdict "app=100 appmuted=False master=50 mastermuted=False fixed=False")" ]; ok $? 0 "mixer: healthy levels print nothing"
 sh "$S" mixer-verdict "app=12 appmuted=False master=50 mastermuted=False fixed=False" | grep -q "note: Windows PowerShell is at 12%"; ok $? 0 "mixer: low app level is a note"
 sh "$S" mixer-verdict "app=100 appmuted=False master=50 mastermuted=False fixed=True" | grep -q "restored Windows PowerShell to 100%"; ok $? 0 "mixer: --fix reports the restore"
+
+# board runs the newest installed copy (0.1.39): Claude Code keeps every plugin version and a
+# window opened before an update hooks the old one, which opened (and kept) an old board
+NC=$(mktemp -d); NCP="$NC/cache/iriscale-voice"
+mkdir -p "$NCP/0.1.1/bin" "$NCP/9.9.9/bin" "$NC/la/Programs/iriscale-voice/bin"
+sed 's/^VERSION=.*/VERSION="0.1.1"/' "$S" > "$NCP/0.1.1/bin/iriscale-voice"
+sed 's/^VERSION=.*/VERSION="9.9.9"/' "$S" > "$NCP/9.9.9/bin/iriscale-voice"
+[ "$(LOCALAPPDATA="$NC/none" sh "$NCP/0.1.1/bin/iriscale-voice" newest-copy)" = "$NCP/9.9.9/bin/iriscale-voice" ]; ok $? 0 "board: an old plugin copy hands the board to the newest installed version"
+[ "$(LOCALAPPDATA="$NC/none" sh "$NCP/9.9.9/bin/iriscale-voice" newest-copy)" = "$NCP/9.9.9/bin/iriscale-voice" ]; ok $? 0 "  the newest copy keeps itself"
+sed 's/^VERSION=.*/VERSION="10.0.0"/' "$S" > "$NC/la/Programs/iriscale-voice/bin/iriscale-voice"
+[ "$(LOCALAPPDATA="$NC/la" sh "$NCP/0.1.1/bin/iriscale-voice" newest-copy)" = "$NC/la/Programs/iriscale-voice/bin/iriscale-voice" ]; ok $? 0 "  a newer Windows launcher counts too"
+printf 'VERSION="banana"\n' > "$NCP/9.9.9/bin/iriscale-voice"
+[ "$(LOCALAPPDATA="$NC/none" sh "$NCP/0.1.1/bin/iriscale-voice" newest-copy)" = "$NCP/0.1.1/bin/iriscale-voice" ]; ok $? 0 "  a copy with a malformed version is ignored"
+rm -rf "$NC"
+# every board line clears to its end, and the board turns autowrap off (rows are wider than
+# the window; wrapped rows scrolled the frame and old text showed through the next paint)
+_esck=$(printf '\033[K')
+_hdr=$(sh "$S" sessions --color | sed -n 1p); case $_hdr in *"$_esck") pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL board: the title line clears to its end" ;; esac
+_ch=$(sh "$S" sessions --color | grep 'SESSION'); case $_ch in *"$_esck") pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL board: the column header clears to its end" ;; esac
+grep -qF "printf '\\033[?25l\\033[?1000h\\033[?1006h\\033[?7l" "$S" && grep -qF "board_exit() { printf '\\033[?1006l\\033[?1000l\\033[?7h" "$S"; ok $? 0 "board: autowrap off while drawing, restored on exit"
 sh "$S" mixer-verdict "app=100 appmuted=False master=0 mastermuted=True fixed=False" | grep -q "output device is muted"; ok $? 0 "mixer: muted output device warns"
 sh "$S" mixer-verdict "app=? appmuted=? master=? mastermuted=? fixed=False" | grep -q .; ok $? 1 "mixer: unknown report prints nothing"
 sh "$S" --help | grep -q "test \[--fix\]"; ok $? 0 "help documents test --fix"

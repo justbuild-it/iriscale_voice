@@ -9,7 +9,7 @@
 # Strict POSIX sh, zero dependencies: no jq, node, python. Speech uses whatever the
 # OS ships: PowerShell/System.Speech (Windows), say (macOS), spd-say/espeak (Linux).
 
-VERSION="0.1.38"
+VERSION="0.1.39"
 EVENT="${1:-Stop}"
 # Old Codex processes can retain notify configuration until restarted. Never
 # accept that unscoped stream: it includes Codex's internal temporary requests.
@@ -1774,18 +1774,18 @@ cli_sessions() {
             rows="$rows$(_row claude "$n" "$st" "$ts" "$ts" "" "$fp")$NL"
         done
     fi
-    printf "${B}iriscale voice${N} ${D}v$VERSION${N}   ${B}sessions${N}   ${D}updated %s${N}\n\n" "$(date +%H:%M:%S 2>/dev/null)"
+    printf "${B}iriscale voice${N} ${D}v$VERSION${N}   ${B}sessions${N}   ${D}updated %s${N}${EL}\n${EL}\n" "$(date +%H:%M:%S 2>/dev/null)"
     if [ -f "$STATE/meeting.state" ]; then
         _mr=$(st_get "$STATE/meeting.state" reason); _mapp=$(st_get "$STATE/meeting.state" app); _mh=$(st_get "$STATE/meeting.state" held); _msn=$(st_get "$STATE/meeting.state" since)
         _mm=0; case $_msn in ''|*[!0-9]*) ;; *) [ "$now" -gt 0 ] && _mm=$(( (now - _msn) / 60 )) ;; esac
-        printf "  ${M}in a meeting${N} ${D}(%s%s, %s min) - %s held, spoken when it ends${N}${EL}\n\n" "${_mr:-meeting}" "${_mapp:+ $_mapp}" "$_mm" "${_mh:-0}"
+        printf "  ${M}in a meeting${N} ${D}(%s%s, %s min) - %s held, spoken when it ends${N}${EL}\n${EL}\n" "${_mr:-meeting}" "${_mapp:+ $_mapp}" "$_mm" "${_mh:-0}"
     fi
     if quiet_check; then
         _qn=$(quiet_held_count)
-        printf "  ${M}quiet hours${N} ${D}until %s - %s not spoken; your first prompt after hears what still waits${N}${EL}\n\n" "$(qfmt "$qe_m")" "$_qn"
+        printf "  ${M}quiet hours${N} ${D}until %s - %s not spoken; your first prompt after hears what still waits${N}${EL}\n${EL}\n" "$(qfmt "$qe_m")" "$_qn"
     fi
-    if [ "$keys" = 1 ]; then printf "   %-26s %-13s %-6s %-8s %s\n" "SESSION" "STATE" "FOR" "AGENT" "LAST SAID"
-    else printf "     %-26s %-13s %-6s %-8s %s\n" "SESSION" "STATE" "FOR" "AGENT" "LAST SAID"; fi
+    if [ "$keys" = 1 ]; then printf "   %-26s %-13s %-6s %-8s %s${EL}\n" "SESSION" "STATE" "FOR" "AGENT" "LAST SAID"
+    else printf "     %-26s %-13s %-6s %-8s %s${EL}\n" "SESSION" "STATE" "FOR" "AGENT" "LAST SAID"; fi
     [ "$keys" = 1 ] && : > "$STATE/board.rows"
     idx=0
     printf '%s' "$rows" | sort | while IFS='|' read -r _p a n st age said spid; do
@@ -1810,7 +1810,7 @@ cli_sessions() {
             printf "  %s  %-26.26s %-10s %-6s %-8s ${D}%.44s${N}${EL}\n" "$dot" "$n" "$label" "$(_ago "$age")" "$a" "$said"
         fi
     done
-    printf "\n  ${R}*${N} needs your answer   ${M}*${N} needs your action   ${G}*${N} ready for review   ${Y}*${N} working   ${D}o${N} done / reviewed${EL}\n"
+    printf "${EL}\n  ${R}*${N} needs your answer   ${M}*${N} needs your action   ${G}*${N} ready for review   ${Y}*${N} working   ${D}o${N} done / reviewed${EL}\n"
     if [ "$keys" = 1 ]; then
         if [ "$_focus_os" = mac ]; then printf "  ${D}q quits - window focusing is unavailable on macOS${N}${EL}\n"
         else printf "  ${D}click a numbered row or press its number to focus - q quits${N}${EL}\n"; fi
@@ -1900,11 +1900,51 @@ board_alive() {
     kill -0 "$_bp" 2>/dev/null
 }
 
+# The newest installed copy of this script. Claude Code keeps every plugin version it
+# has fetched (…/iriscale-voice/<version>/bin/iriscale-voice) and an open session keeps
+# running the one it started with, so a hook from a window opened before an update
+# would open, and keep, an old board. Candidates: this file, its sibling plugin
+# versions, and the Windows launcher; the highest VERSION wins (ties keep this file).
+file_version() {   # file_version <script>: its VERSION= value
+    _fv=""; _fi=0
+    while IFS= read -r _fl && [ "$_fi" -lt 40 ]; do
+        _fi=$((_fi+1)); case $_fl in VERSION=*) _fv=${_fl#VERSION=}; _fv=${_fv#\"}; _fv=${_fv%\"}; break ;; esac
+    done < "$1" 2>/dev/null
+    printf '%s' "$_fv"
+}
+ver_num() {   # ver_num 1.2.3 -> 1002003 (0 when malformed)
+    _vn=$1; _v1=${_vn%%.*}; _vr=${_vn#*.}; _v2=${_vr%%.*}; _v3=${_vr#*.}
+    case "$_v1$_v2$_v3" in ''|*[!0-9]*) echo 0; return ;; esac
+    case $_vn in *.*.*) ;; *) echo 0; return ;; esac
+    echo $(( _v1 * 1000000 + _v2 * 1000 + _v3 ))
+}
+newest_copy() {
+    case $0 in */*) _nc=$0 ;; *) _nc=$(command -v "$0") ;; esac
+    _nb=$_nc; _nbv=$(ver_num "$VERSION")
+    _cands=""
+    case $_nc in */iriscale-voice/*/bin/iriscale-voice)
+        _base=${_nc%/*/bin/iriscale-voice}
+        for _c in "$_base"/*/bin/iriscale-voice; do _cands="$_cands$_c$NL"; done ;;
+    esac
+    if [ -n "${LOCALAPPDATA:-}" ]; then
+        _la=$LOCALAPPDATA; command -v cygpath >/dev/null 2>&1 && _la=$(cygpath -u "$LOCALAPPDATA" 2>/dev/null)
+        _cands="$_cands$_la/Programs/iriscale-voice/bin/iriscale-voice$NL"
+    fi
+    _rest=$_cands
+    while [ -n "$_rest" ]; do
+        _c=${_rest%%"$NL"*}; _rest=${_rest#*"$NL"}
+        [ -f "$_c" ] || continue
+        _cv=$(ver_num "$(file_version "$_c")")
+        [ "$_cv" -gt "$_nbv" ] && { _nb=$_c; _nbv=$_cv; }
+    done
+    printf '%s' "$_nb"
+}
+
 # Open the board in its own terminal window, detached, and return at once. Used by
 # `board --open`, the /iriscale-voice:board command, and board_autostart on hook events.
 cli_board_open() {
     if board_alive; then echo "board is already running"; return 0; fi
-    case $0 in */*) _me=$0 ;; *) _me=$(command -v "$0") ;; esac
+    _me=$(newest_copy)
     case "$(os)" in
         win)
             command -v cygpath >/dev/null 2>&1 || { echo "board --open needs Git Bash (cygpath)" >&2; return 1; }
@@ -1946,16 +1986,34 @@ cli_board() {
         done
         echo "board: interactive keys need bash or zsh; showing a static frame (Ctrl-C to stop)" >&2
     fi
+    # an update installed since this board started (or a hook from a window still on an
+    # older plugin opened it): hand over to the newest copy, same window, same pid
+    board_upgrade() {
+        _nw=$(newest_copy)
+        case $0 in */*) _cur=$0 ;; *) _cur=$(command -v "$0") ;; esac
+        [ -n "$_nw" ] && [ "$_nw" != "$_cur" ] || return 0
+        [ "${1:-}" = live ] && { printf '\033[?1006l\033[?1000l\033[?7h'; [ -n "$old_stty" ] && stty "$old_stty" 2>/dev/null; trap - INT TERM EXIT; }
+        for _sh in bash zsh sh; do
+            command -v "$_sh" >/dev/null 2>&1 && exec "$_sh" "$_nw" board ${interval:+--interval "$interval"}
+        done
+    }
+    old_stty=""
+    board_upgrade
     # raw keys + mouse reporting (SGR 1006 gives unambiguous row numbers). Restored on exit.
     old_stty=$(stty -g 2>/dev/null)
     stty -echo -icanon 2>/dev/null
-    board_exit() { printf '\033[?1006l\033[?1000l\033[?25h'; [ -n "$old_stty" ] && stty "$old_stty" 2>/dev/null; rm -f "$STATE/board.pid" 2>/dev/null; }
+    board_exit() { printf '\033[?1006l\033[?1000l\033[?7h\033[?25h'; [ -n "$old_stty" ] && stty "$old_stty" 2>/dev/null; rm -f "$STATE/board.pid" 2>/dev/null; }
     trap 'board_exit; exit 0' INT TERM EXIT
-    printf '\033[?25l\033[?1000h\033[?1006h'
-    last_sig=""; last_paint=0; last_prune=0; note=""
+    # ?7l: no autowrap. A row is wider than the 84-column window; wrapped rows scrolled
+    # the frame, and the next paint from the top left left old text behind (0.1.39).
+    printf '\033[?25l\033[?1000h\033[?1006h\033[?7l\033[2J'
+    last_sig=""; last_paint=0; last_prune=0; note=""; last_size=$(stty size 2>/dev/null)
     while :; do
         t=$(date +%s 2>/dev/null); case $t in ""|*[!0-9]*) t=0 ;; esac
-        if [ $(( t - last_prune )) -ge 60 ]; then prune_dead; last_prune=$t; fi
+        if [ $(( t - last_prune )) -ge 60 ]; then prune_dead; last_prune=$t; [ "$last_paint" = 0 ] || board_upgrade live; fi
+        # resized: clear everything, or the terminal's reflow of the old frame shows through
+        _sz=$(stty size 2>/dev/null)
+        if [ "$_sz" != "$last_size" ]; then last_size=$_sz; printf '\033[2J'; last_sig=""; fi
         sig=""
         for sf in "$SESS"/* "$CLAUDE_DIR"/sessions/*.json "$STATE"/meeting.state "$STATE"/quiet.held; do [ -f "$sf" ] || continue; IFS= read -r l < "$sf" 2>/dev/null || :; sig="$sig$l"; done
         # state files are multi-line; fold the whole file in
@@ -2084,6 +2142,7 @@ case "$EVENT" in
     voices)  shift; cli_speaker_list "$@"; exit $? ;;   # the list under the word people reach for
     test)    shift; SPEAK_FORCE=1; cli_test "$@"; exit $? ;;
     mixer-verdict) mixer_verdict "$2"; exit 0 ;;   # (test suite) render one mixer report line
+    newest-copy) newest_copy; echo; exit 0 ;;      # (test suite) which installed copy a board would run
     -*)      echo "unknown option: $EVENT" >&2; usage >&2; exit 2 ;;
 esac
 

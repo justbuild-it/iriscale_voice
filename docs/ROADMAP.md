@@ -1,9 +1,10 @@
 # Roadmap
 
-Version 1.5 · 2026-12-12
+Version 1.6 · 2026-12-12
 
 | version | date | PR | change |
 |---|---|---|---|
+| 1.6 | 2026-12-12 | #57 | 0.1.38 shipped; 0.1.39 board fixes inserted; planned 0.1.39-0.1.46 moved to 0.1.40-0.1.47 |
 | 1.5 | 2026-12-12 | #56 | 0.1.37 shipped; 0.1.38 Volume Mixer self-restore inserted; planned 0.1.38-0.1.45 moved to 0.1.39-0.1.46 |
 | 1.4 | 2026-12-07 | #55 | 0.1.36 shipped; 0.1.37 dictation and summary fixes inserted; planned 0.1.37-0.1.44 moved to 0.1.38-0.1.45 |
 | 1.3 | 2026-12-05 | #54 | 0.1.35 shipped; 0.1.36 Smart App Control fix inserted; planned 0.1.36-0.1.43 moved to 0.1.37-0.1.44 |
@@ -60,15 +61,16 @@ Each release is small and ships as soon as it's done. Target contents, in order:
 | 0.1.35 | Fixes: meeting detection reads live audio capture (Windows 11 26H2 stopped writing the registry record); background watchers no longer hold "done"; quiet hours `quiet on/off/start/end`, held lines logged and summarised | shipped 2026-12-05 |
 | 0.1.36 | Fix: the live-mic helper is compiled in memory; 0.1.35 cached it as an unsigned `capture-1.dll`, which Smart App Control blocked with a "Part of this app has been blocked" pop-up | shipped 2026-12-05 |
 | 0.1.37 | Fixes: dictation tools (Wispr Flow, ...) are waited out and never counted as a meeting; lines wait until the mic has been quiet `mic_settle` s; the speak lock stays fresh while waiting so lines queue instead of overlapping; summaries after a meeting or quiet hours are spoken only if something still needs you | shipped 2026-12-07 |
-| 0.1.38 | Fix: a speaker left at 0% or muted in the Volume Mixer (Wispr Flow's "mute audio while dictating" catching a line mid-sentence) sets itself back to 100% before speaking; `restore_volume`, `VolumeRestored` log line | this PR |
-| 0.1.39 | Toast / Notification Center / notify-send alongside speech; earcons mode | planned |
-| 0.1.40 | Per-session voice signatures; stamp housekeeping | planned |
-| 0.1.41 | Windows-without-Git-Bash PowerShell fallback | planned |
-| 0.1.42 | Windsurf, Cline, Aider (done-only) | planned |
-| 0.1.43 | Copilot CLI + Grok Build + Gemini CLI install snippets | planned |
-| 0.1.44 | Microphone and meeting awareness on macOS (CoreAudio) and Linux (PulseAudio/PipeWire) | planned |
-| 0.1.45 | Speak a one-line summary of what was done (`last_assistant_message` is on the Stop payload) | planned |
-| 0.1.46 | Junie, Cursor, Devin, OpenCode/Kilo adapters | planned |
+| 0.1.38 | Fix: a speaker left at 0% or muted in the Volume Mixer (Wispr Flow's "mute audio while dictating" catching a line mid-sentence) sets itself back to 100% before speaking; `restore_volume`, `VolumeRestored` log line | shipped 2026-12-12 |
+| 0.1.39 | Fixes: the board runs the newest installed copy and hands over to a newer one within a minute; no autowrap, every line cleared, a resized window repainted (doubled header lines) | this PR |
+| 0.1.40 | Toast / Notification Center / notify-send alongside speech; earcons mode | planned |
+| 0.1.41 | Per-session voice signatures; stamp housekeeping | planned |
+| 0.1.42 | Windows-without-Git-Bash PowerShell fallback | planned |
+| 0.1.43 | Windsurf, Cline, Aider (done-only) | planned |
+| 0.1.44 | Copilot CLI + Grok Build + Gemini CLI install snippets | planned |
+| 0.1.45 | Microphone and meeting awareness on macOS (CoreAudio) and Linux (PulseAudio/PipeWire) | planned |
+| 0.1.46 | Speak a one-line summary of what was done (`last_assistant_message` is on the Stop payload) | planned |
+| 0.1.47 | Junie, Cursor, Devin, OpenCode/Kilo adapters | planned |
 | later | macOS/Linux bar plugins; Windows tray (opt-in); macOS/Linux live verification as users report | |
 | out of scope | **Selecting the terminal tab inside an IDE.** Real setups run several IDE windows across screens, each with several terminal tabs; IDE tabs are not addressable from outside. The board raises the correct window and names the tab. Windows Terminal tabs via UI Automation remains a possible opt-in if sessions run there. | decided 2026-08-28 |
 
